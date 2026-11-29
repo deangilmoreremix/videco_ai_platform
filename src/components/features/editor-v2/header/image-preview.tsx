@@ -138,14 +138,20 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({ src: _src }) => {
         };
     }, [videoId]);
 
-    /** Persist videos.preview; supabase reports failures in `error`. */
-    const savePreviewUrl = async (value: string) => {
+    /**
+     * Persist videos.preview; supabase reports failures in `error`. The
+     * operation's signal cancels the request when it is superseded or the
+     * component unmounts, so a stale write can't land after a newer one.
+     */
+    const savePreviewUrl = async (value: string, op: Op) => {
         if (!videoId) throw new Error("The video isn't loaded yet.");
         const { data, error } = await supabase
             .from("videos")
             .update({ preview: value })
             .eq("id", videoId)
-            .select("id");
+            .select("id")
+            .abortSignal(op.signal);
+        if (!op.isCurrent()) return;
         if (error || !data?.length) {
             console.log("preview update failed..", error);
             throw new Error(
@@ -216,7 +222,7 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({ src: _src }) => {
                 throw new Error("Upload failed. Please try again.");
             }
             if (!op.isCurrent()) return;
-            await savePreviewUrl(uploadedData.url);
+            await savePreviewUrl(uploadedData.url, op);
             if (!op.isCurrent()) return;
             setUploaded(true);
             setPreview(uploadedData.url);
@@ -239,7 +245,7 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({ src: _src }) => {
         setNotice("");
         setRemoving(true);
         try {
-            await savePreviewUrl("");
+            await savePreviewUrl("", op);
             if (!op.isCurrent()) return;
             setPreview("");
             setUploaded(false);
