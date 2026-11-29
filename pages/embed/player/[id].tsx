@@ -46,6 +46,7 @@ const Edit: React.FC = () => {
         endCTAlink: "",
         endCTAtext: "",
         endCTAtitle: "",
+        captions: null as unknown,
     });
     const [playing, setPlaying] = useState(false);
     const [input, setInput] = useState("");
@@ -118,6 +119,7 @@ const Edit: React.FC = () => {
                 endCTAlink: video.endCTAlink ?? "",
                 endCTAtitle: video.endCTAtitle ?? "",
                 endCTAtext: video.endCTAtext ?? "",
+                captions: video.captions ?? null,
             }));
             setInteractiveElements((video.elements as never[]) ?? []);
         },
@@ -209,6 +211,7 @@ const Edit: React.FC = () => {
                         elements={interactiveElements}
                         platform={videoRest.platform}
                         videoUrl={videoUrl}
+                        captions={videoRest.captions}
                         playerRef={playerRef}
                         playing={playing}
                         endCTA={{

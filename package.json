@@ -17,12 +17,16 @@
     "node": ">=18.0.0"
   },
   "dependencies": {
+    "@bg0/browser": "0.1.1",
     "@chakra-ui/icons": "^2.0.17",
     "@chakra-ui/react": "^2.5.1",
     "@emotion/react": "^11.1.4",
     "@emotion/styled": "^11.0.0",
     "@fontsource/urbanist": "^5.1.0",
+    "@huggingface/transformers": "4.2.0",
     "@netlify/functions": "^2.8.1",
+    "@remotion/captions": "4.0.547",
+    "@remotion/whisper-webgpu": "4.0.547",
     "@supabase/auth-helpers-nextjs": "^0.7.1",
     "@supabase/auth-helpers-react": "^0.4.0",
     "@supabase/auth-ui-react": "^0.4.2",

@@ -47,12 +47,15 @@ import {
     FiImage,
     FiLink,
     FiRepeat,
+    FiType,
 } from "react-icons/fi";
+import { supabase } from "src/services";
 import { useBrandKit } from "src/hooks/getBrandKit";
 import { useUserPlan } from "src/hooks/useUserPlan";
 import { useEditorStore } from "src/store/editor";
 import ThemeSidebar from "../theme-siderbar";
-import { PlayerSettings } from "./player-settings";
+import { PlayerSettings, PlayerSettingsType } from "./player-settings";
+import type { StoredCaptions } from "src/lib/captions";
 
 type PagePreviewProps = {
     videoUrl: string;
@@ -79,9 +82,25 @@ export const PagePreview: React.FC<PagePreviewProps> = ({
         secondary_text_color: "#ffffff",
     });
     const [isModalOpen, setIsModalOpen] = useState(false);
-    const [settingsModalType, setSettingsModalType] = useState<
-        "cta" | "branding" | "preview" | "none" | "password"
-    >("none");
+    const [settingsModalType, setSettingsModalType] =
+        useState<PlayerSettingsType>("none");
+    // AI captions shown in this preview (kept in sync with the captions panel).
+    const [captions, setCaptions] = useState<StoredCaptions | null>(null);
+    useEffect(() => {
+        if (!router.query.id) return;
+        supabase
+            .from("videos")
+            .select("captions, show_captions")
+            .eq("id", router.query.id)
+            .maybeSingle()
+            .then(({ data }) =>
+                setCaptions(
+                    data?.show_captions === false
+                        ? null
+                        : data?.captions ?? null,
+                ),
+            );
+    }, [router.query.id]);
     const { isOpen, onClose, onOpen } = useDisclosure();
     const secondaryButton = useDisclosure();
     const session = useSession();
@@ -107,7 +126,7 @@ export const PagePreview: React.FC<PagePreviewProps> = ({
             const interval = setInterval(async () => {
                 try {
                     // Poll the Muapi job via Supabase Edge Function
-                    const { supabase, pollJob } = await import("src/services");
+                    const { pollJob } = await import("src/services");
                     const { data: jobs } = await supabase
                         .from("jobs")
                         .select("*")
@@ -288,6 +307,9 @@ export const PagePreview: React.FC<PagePreviewProps> = ({
             <PlayerSettings
                 isModalOpen={isModalOpen}
                 type={settingsModalType}
+                onCaptionsChange={(next, show) =>
+                    setCaptions(show ? next : null)
+                }
             />
             <Text
                 textAlign="center"
@@ -355,6 +377,7 @@ export const PagePreview: React.FC<PagePreviewProps> = ({
                                 platform={meta?.platform}
                                 elements={interactiveElements}
                                 videoUrl={latestUrl}
+                                captions={captions}
                                 width="100%"
                                 embeded={true}
                                 isEditor={true}
@@ -505,6 +528,41 @@ export const PagePreview: React.FC<PagePreviewProps> = ({
                                     color="#9C9F9F"
                                 >
                                     Password
+                                </Text>
+                            </Button>
+                            <Button
+                                onClick={() => {
+                                    setIsModalOpen(!isModalOpen);
+                                    setSettingsModalType("captions");
+                                }}
+                                _hover={{
+                                    bg: "transparent",
+                                }}
+                                bg="transparent"
+                                display="flex"
+                                mt={10}
+                                flexDir="column"
+                            >
+                                <Box
+                                    bg={"#e8eef0"}
+                                    boxShadow="1px 1px 4px  #959595"
+                                    width="40px"
+                                    height={12}
+                                    p={3}
+                                    display="flex"
+                                    alignItems="center"
+                                    mb={2}
+                                    justifyContent="center"
+                                    rounded="full"
+                                >
+                                    <FiType />
+                                </Box>
+                                <Text
+                                    fontWeight={400}
+                                    fontSize="12px"
+                                    color="#9C9F9F"
+                                >
+                                    Captions
                                 </Text>
                             </Button>
                             <Button

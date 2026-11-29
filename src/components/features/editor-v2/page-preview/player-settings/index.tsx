@@ -18,14 +18,26 @@ import {
 import { useEffect } from "react";
 import { useEditorStore } from "src/store/editor";
 import { VideoPreview } from "../../header/image-preview";
+import { CaptionsPanel } from "./captions-panel";
+import type { StoredCaptions } from "src/lib/captions";
+
+export type PlayerSettingsType =
+    | "cta"
+    | "branding"
+    | "preview"
+    | "none"
+    | "password"
+    | "captions";
 
 type PlayerSettingsProps = {
-    type: "cta" | "branding" | "preview" | "none" | "password";
+    type: PlayerSettingsType;
     isModalOpen: boolean;
+    onCaptionsChange?: (captions: StoredCaptions | null, show: boolean) => void;
 };
 export const PlayerSettings: React.FC<PlayerSettingsProps> = ({
     type,
     isModalOpen,
+    onCaptionsChange,
 }) => {
     const { isOpen, onOpen, onClose } = useDisclosure();
     const { meta, setVideoMeta } = useEditorStore();
@@ -44,11 +56,16 @@ export const PlayerSettings: React.FC<PlayerSettingsProps> = ({
                         <>{type === "cta" && "Update CTA"}</>
                         <>{type === "branding" && "Update Branding"}</>
                         <>{type === "preview" && "Update Preview Image"}</>
+                        <>{type === "captions" && "Captions"}</>
                     </ModalHeader>
                     <ModalCloseButton />
                     <ModalBody>
                         {type === "preview" && (
                             <VideoPreview src="https://placehold.co/250x140" />
+                        )}
+
+                        {type === "captions" && (
+                            <CaptionsPanel onChange={onCaptionsChange} />
                         )}
 
                         {type === "password" && (

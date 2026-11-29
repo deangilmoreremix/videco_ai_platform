@@ -22,6 +22,11 @@ import { useEditorStore, InteractiveElementType } from "src/store/editor";
 import { SettingsHover } from "./settings-hover";
 import { useAnalytics } from "src/hooks/useAnalytics";
 import { InteractiveButton } from "./elements/button";
+import {
+    activeCaptionLine,
+    parseStoredCaptions,
+    toCaptionLines,
+} from "src/lib/captions";
 import { InteractiveQuestions } from "./elements/questions";
 import { InteractiveCalendar } from "./elements/calendar";
 import { InteractiveForm } from "./elements/form";
@@ -46,6 +51,8 @@ type PlayerTypes = {
     setPlaying: (value: boolean) => void;
     onClickPreiveiw?: () => void;
     setVideo: (value: unknown) => void;
+    /** AI captions as stored on videos.captions; shown over the video. */
+    captions?: unknown;
 };
 export const Player = ({
     videoUrl,
@@ -63,7 +70,12 @@ export const Player = ({
     videcoBrandingRemoved = false,
     elements,
     setVideo,
+    captions,
 }: PlayerTypes) => {
+    const captionLines = React.useMemo(() => {
+        const stored = parseStoredCaptions(captions);
+        return stored ? toCaptionLines(stored.items) : [];
+    }, [captions]);
     const [_activeElement, setActiveElement] = useState(null);
     const [isMouseInside, setIsMouseInside] = useState(false);
     const [updatedPlaying, setUpdatedPlaying] = useState(playing);
@@ -319,6 +331,8 @@ export const Player = ({
                 onProgress={(e) => {
                     setPlayedSeconds(e.playedSeconds);
                 }}
+                // Captions need finer timing than the 1s default.
+                progressInterval={captionLines.length ? 100 : 1000}
                 onDuration={(e) => {
                     setDuration(e);
                     setVideo({ ...video, duration: Number(e) });
@@ -328,6 +342,36 @@ export const Player = ({
                 autoplay={true}
                 url={videoUrl}
             />
+            {/* AI captions */}
+            {(() => {
+                const line = captionLines.length
+                    ? activeCaptionLine(captionLines, playedSeconds * 1000)
+                    : null;
+                return line ? (
+                    <Box
+                        pos="absolute"
+                        left="50%"
+                        bottom={isMouseInside ? "88px" : "32px"}
+                        transform="translateX(-50%)"
+                        zIndex={980}
+                        maxW="85%"
+                        px={4}
+                        py={2}
+                        rounded="lg"
+                        bg="rgba(0, 0, 0, 0.7)"
+                        color="white"
+                        fontSize={isLargerThan800 ? "xl" : "md"}
+                        fontWeight="semibold"
+                        textAlign="center"
+                        lineHeight="short"
+                        pointerEvents="none"
+                        aria-live="polite"
+                        data-testid="player-caption"
+                    >
+                        {line.text}
+                    </Box>
+                ) : null;
+            })()}
             {/* Controls */}
             {(isMouseInside ||
                 !updatedPlaying ||

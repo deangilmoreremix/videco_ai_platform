@@ -307,6 +307,8 @@ export type PublicVideo = {
     secondary_link?: string;
     platform?: string;
     user_id?: string;
+    /** AI captions (null when the owner turned them off). */
+    captions?: unknown;
     brand_kit?: {
         primary_color?: string;
         secondary_color?: string;

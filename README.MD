@@ -137,9 +137,17 @@ Stripe. This fork uses only **Supabase + Muapi + OpenAI** (hosted on Netlify):
 | AI clone (lip-sync) | `videos/clone`: OpenAI voice + Muapi lip-sync |
 | Job status | `jobs?id=&action=poll`, driven by `pollUntilDone` in `src/services` |
 | Public player | Supabase RPCs `videco_public_video`, `videco_public_ai_video`, `videco_track_event` |
+| AI captions | Editor → Captions: Whisper on WebGPU in the browser (`src/lib/captions.ts`); stored on `videos.captions`, drawn by the player |
+| Background removal | Thumbnail upload → "Remove background": BG0 in the browser (`src/lib/backgroundRemoval.ts`) |
 
 Not available on this stack: cloned voices, website-scroll backgrounds and
 online payments (the pricing page records the chosen plan).
+
+Captions and background removal run on the viewer's or editor's own device
+(no API cost). Their models download once on first use, then come from the
+browser cache: about 94 MB for background removal, and 120 or 206 MB for
+captions. Captions need WebGPU (current Chrome or Edge). Apply migration
+`20261130_videco_captions.sql` after `20261117`.
 
 The browser calls everything through `src/services` (`callMuapi`), which targets
 `<SUPABASE_URL>/functions/v1/api/...`.
