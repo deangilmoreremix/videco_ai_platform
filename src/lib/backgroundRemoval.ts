@@ -12,12 +12,13 @@ export type BackgroundRemovalProgress = {
     message: string;
 };
 
-export const BG_REMOVAL_MAX_BYTES = 60 * 1024 * 1024;
+/** @bg0/browser 0.1.1 rejects images over 40 MB (MAX_IMAGE_BYTES). */
+export const BG_REMOVAL_MAX_BYTES = 40 * 1024 * 1024;
 
-/** File types the model accepts. */
+/** File types @bg0/browser 0.1.1 accepts (no HEIC/HEIF). */
 export function canRemoveBackground(file: File): boolean {
     return (
-        /^image\/(png|jpe?g|webp|heic|heif)$/i.test(file.type) &&
+        /^image\/(png|jpe?g|webp)$/i.test(file.type) &&
         file.size <= BG_REMOVAL_MAX_BYTES
     );
 }
@@ -48,7 +49,7 @@ export function backgroundRemovalErrorMessage(error: unknown): string {
         case "unsupported-image":
             return "That image type isn't supported. Use PNG, JPG or WebP.";
         case "image-too-large":
-            return "That image is too large (max 60 MB).";
+            return "That image is too large (max 40 MB).";
         case "model-load-failed":
             return "Couldn't download the background-removal model. Check your connection and try again.";
         case "out-of-memory":

@@ -17,13 +17,13 @@ describe("canRemoveBackground", () => {
             "image/jpeg",
             "image/jpg",
             "image/webp",
-            "image/heic",
         ]) {
             expect(canRemoveBackground(file(t))).toBe(true);
         }
     });
     it("rejects other types and oversized files", () => {
         expect(canRemoveBackground(file("image/gif"))).toBe(false);
+        expect(canRemoveBackground(file("image/heic"))).toBe(false);
         expect(canRemoveBackground(file("video/mp4"))).toBe(false);
         expect(
             canRemoveBackground(file("image/png", BG_REMOVAL_MAX_BYTES + 1)),

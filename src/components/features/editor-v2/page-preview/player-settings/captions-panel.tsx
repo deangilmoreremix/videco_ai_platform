@@ -56,33 +56,65 @@ export const CaptionsPanel: React.FC<CaptionsPanelProps> = ({ onChange }) => {
     const [progress, setProgress] = useState<CaptionProgress | null>(null);
     const [error, setError] = useState<string>("");
     const abortRef = useRef<AbortController | null>(null);
+    // A save (visibility / remove / new captions) is in flight.
+    const [saving, setSaving] = useState(false);
 
     useEffect(() => {
         if (!videoId) return;
+        // Don't show or write the previous video's captions while loading.
+        let stale = false;
+        setVideoUrl("");
+        setLanguage(null);
+        setCaptions(null);
+        setShow(true);
         supabase
             .from("videos")
             .select("url, final_url, language, captions, show_captions")
             .eq("id", videoId)
             .maybeSingle()
             .then(({ data }) => {
-                if (!data) return;
+                if (stale || !data) return;
                 setVideoUrl(data.final_url || data.url || "");
                 setLanguage(data.language ?? null);
                 setCaptions(parseStoredCaptions(data.captions));
                 setShow(data.show_captions ?? true);
             });
-        return () => abortRef.current?.abort();
+        return () => {
+            stale = true;
+            abortRef.current?.abort();
+        };
     }, [videoId]);
 
     const save = async (next: StoredCaptions | null, nextShow: boolean) => {
-        const { error: dbError } = await supabase
-            .from("videos")
-            .update({ captions: next, show_captions: nextShow })
-            .eq("id", videoId);
-        if (dbError) throw dbError;
-        setCaptions(next);
-        setShow(nextShow);
-        onChange?.(next, nextShow);
+        setSaving(true);
+        try {
+            const { error: dbError } = await supabase
+                .from("videos")
+                .update({ captions: next, show_captions: nextShow })
+                .eq("id", videoId);
+            if (dbError) throw dbError;
+            setCaptions(next);
+            setShow(nextShow);
+            onChange?.(next, nextShow);
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    /** Visibility only: never rewrites the captions themselves. */
+    const saveVisibility = async (nextShow: boolean) => {
+        setSaving(true);
+        try {
+            const { error: dbError } = await supabase
+                .from("videos")
+                .update({ show_captions: nextShow })
+                .eq("id", videoId);
+            if (dbError) throw dbError;
+            setShow(nextShow);
+            onChange?.(captions, nextShow);
+        } finally {
+            setSaving(false);
+        }
     };
 
     const generate = async () => {
@@ -148,26 +180,25 @@ export const CaptionsPanel: React.FC<CaptionsPanelProps> = ({ onChange }) => {
                 then reused.
             </Text>
 
-            {!captions && (
-                <FormControl mb={4} isDisabled={busy}>
-                    <FormLabel fontSize="sm">Quality</FormLabel>
-                    <RadioGroup
-                        value={choice}
-                        onChange={(v) => setChoice(v as CaptionModelChoice)}
-                    >
-                        <Stack>
-                            <Radio value="fast">
-                                Fast (about {CAPTION_MODEL_SIZE_MB.fast} MB
-                                download)
-                            </Radio>
-                            <Radio value="accurate">
-                                Accurate (about {CAPTION_MODEL_SIZE_MB.accurate}{" "}
-                                MB download)
-                            </Radio>
-                        </Stack>
-                    </RadioGroup>
-                </FormControl>
-            )}
+            {/* Quality stays available so captions can be regenerated as Accurate. */}
+            <FormControl mb={4} isDisabled={busy || saving}>
+                <FormLabel fontSize="sm">Quality</FormLabel>
+                <RadioGroup
+                    value={choice}
+                    onChange={(v) => setChoice(v as CaptionModelChoice)}
+                >
+                    <Stack>
+                        <Radio value="fast">
+                            Fast (about {CAPTION_MODEL_SIZE_MB.fast} MB
+                            download)
+                        </Radio>
+                        <Radio value="accurate">
+                            Accurate (about {CAPTION_MODEL_SIZE_MB.accurate} MB
+                            download)
+                        </Radio>
+                    </Stack>
+                </RadioGroup>
+            </FormControl>
 
             {busy && (
                 <Box mb={4}>
@@ -202,8 +233,9 @@ export const CaptionsPanel: React.FC<CaptionsPanelProps> = ({ onChange }) => {
                         <Switch
                             id="show-captions"
                             isChecked={show}
+                            isDisabled={saving || busy}
                             onChange={(e) =>
-                                save(captions, e.target.checked).catch(() =>
+                                saveVisibility(e.target.checked).catch(() =>
                                     setError("Couldn't save. Try again."),
                                 )
                             }
@@ -237,7 +269,11 @@ export const CaptionsPanel: React.FC<CaptionsPanelProps> = ({ onChange }) => {
                         Cancel
                     </Button>
                 ) : (
-                    <Button colorScheme="teal" onClick={generate}>
+                    <Button
+                        colorScheme="teal"
+                        onClick={generate}
+                        isDisabled={saving}
+                    >
                         {captions ? "Regenerate" : "Generate captions"}
                     </Button>
                 )}
@@ -249,6 +285,7 @@ export const CaptionsPanel: React.FC<CaptionsPanelProps> = ({ onChange }) => {
                         <Button
                             variant="ghost"
                             colorScheme="red"
+                            isDisabled={saving}
                             onClick={() =>
                                 save(null, show).catch(() =>
                                     setError("Couldn't save. Try again."),

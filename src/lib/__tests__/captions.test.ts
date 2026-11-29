@@ -81,6 +81,28 @@ describe("caption lines", () => {
         expect(lines[0].startMs).toBe(760);
     });
 
+    it("does not show a phrase before it is spoken", () => {
+        const spaced = toCaptionLines([
+            {
+                text: "Hello",
+                startMs: 0,
+                endMs: 400,
+                timestampMs: 200,
+                confidence: null,
+            },
+            {
+                text: " world",
+                startMs: 5000,
+                endMs: 5400,
+                timestampMs: 5200,
+                confidence: null,
+            },
+        ]);
+        expect(spaced.map((l) => l.text)).toEqual(["Hello", "world"]);
+        expect(activeCaptionLine(spaced, 3000)).toBeNull();
+        expect(activeCaptionLine(spaced, 5100)?.text).toBe("world");
+    });
+
     it("finds the line for a playback position", () => {
         expect(activeCaptionLine(lines, 500)).toBeNull();
         expect(activeCaptionLine(lines, 1500)?.text).toBe("And so my fellow");

@@ -154,12 +154,22 @@ export function toCaptionLines(
     const { pages } = createTikTokStyleCaptions({
         captions: items,
         combineTokensWithinMilliseconds: combineWithinMs,
+        // Start a new line after a pause, so a phrase isn't shown before
+        // it is spoken.
+        breakOnSilenceAfterMilliseconds: 700,
     });
-    return pages.map((p) => ({
-        text: p.text.trim(),
-        startMs: p.startMs,
-        endMs: p.startMs + p.durationMs,
-    }));
+    return pages.map((p) => {
+        // A page lasts until the next page starts; hide the line shortly
+        // after its last word instead of holding it through the silence.
+        const lastWordEnd = p.tokens.length
+            ? p.tokens[p.tokens.length - 1].toMs
+            : p.startMs + p.durationMs;
+        return {
+            text: p.text.trim(),
+            startMs: p.startMs,
+            endMs: Math.min(p.startMs + p.durationMs, lastWordEnd + 400),
+        };
+    });
 }
 
 /** The line to show at a playback position, or null. Lines must be sorted. */

@@ -351,7 +351,13 @@ export const Player = ({
                     <Box
                         pos="absolute"
                         left="50%"
-                        bottom={isMouseInside ? "88px" : "32px"}
+                        bottom={
+                            isMouseInside ||
+                            !updatedPlaying ||
+                            (!updatedPlaying && !preview)
+                                ? "88px"
+                                : "32px"
+                        }
                         transform="translateX(-50%)"
                         zIndex={980}
                         maxW="85%"
