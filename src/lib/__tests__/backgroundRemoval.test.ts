@@ -12,11 +12,7 @@ const file = (type: string, size = 10) =>
 
 describe("canRemoveBackground", () => {
     it("accepts supported image types", () => {
-        for (const t of [
-            "image/png",
-            "image/jpeg",
-            "image/webp",
-        ]) {
+        for (const t of ["image/png", "image/jpeg", "image/webp"]) {
             expect(canRemoveBackground(file(t))).toBe(true);
         }
     });
