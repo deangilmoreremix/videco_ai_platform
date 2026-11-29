@@ -268,7 +268,16 @@ const VideosContent: React.FC = () => {
                                                                             mb={
                                                                                 2
                                                                             }
-                                                                            value={`https://app.videco.io/embed/${video?.og_video_id}?ai=${video.id}`}
+                                                                            value={`https://app.videco.io/embed/${
+                                                                                video?.og_video_id
+                                                                            }?ai=${
+                                                                                video.id
+                                                                            }&ai_email=${encodeURIComponent(
+                                                                                video
+                                                                                    ?.contact
+                                                                                    ?.email ??
+                                                                                    "",
+                                                                            )}`}
                                                                         />
                                                                     </PopoverBody>
                                                                 </PopoverContent>

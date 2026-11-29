@@ -416,10 +416,27 @@ export async function uploadToStorage(
     if (!session?.user?.id) throw new Error("Sign in to upload files");
     const safeName = file.name.replace(/[^\w.-]+/g, "_");
     const path = `${session.user.id}/${crypto.randomUUID()}-${safeName}`;
+    // The bucket only accepts video/audio/image types; some recorders give
+    // blobs no type, so infer one from the extension.
+    const ext = safeName.split(".").pop()?.toLowerCase() ?? "";
+    const inferred: Record<string, string> = {
+        mp4: "video/mp4",
+        webm: "video/webm",
+        mov: "video/quicktime",
+        mp3: "audio/mpeg",
+        wav: "audio/wav",
+        m4a: "audio/mp4",
+        png: "image/png",
+        jpg: "image/jpeg",
+        jpeg: "image/jpeg",
+        webp: "image/webp",
+        gif: "image/gif",
+    };
+    const contentType = file.type || inferred[ext] || "video/webm";
     const { data, error } = await supabase.storage
         .from(bucket)
         .upload(path, file, {
-            contentType: file.type,
+            contentType,
             upsert: false,
         });
     if (error) throw error;

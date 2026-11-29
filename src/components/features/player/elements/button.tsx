@@ -119,6 +119,7 @@ export const InteractiveButton = ({
                 }}
                 px={12}
                 target="_new"
+                rel="noopener noreferrer"
                 href={safeHttpUrl(element?.link)}
                 py={2}
                 justifyContent="center"

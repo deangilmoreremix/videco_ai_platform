@@ -100,7 +100,7 @@ async function muapiSubmit(
   payload: Record<string, unknown>,
   queryParams: Record<string, string> = {}
 ): Promise<any> {
-  if (!/^[a-z0-9][a-z0-9._-]*$/i.test(endpoint) || !MODELS[endpoint]) {
+  if (!/^[a-z0-9][a-z0-9._-]*$/i.test(endpoint) || !Object.hasOwn(MODELS, endpoint)) {
     throw new HttpError(400, `Unsupported model: ${String(endpoint).slice(0, 60)}`);
   }
   const url = new URL(`${MUAPI_BASE}/${endpoint}`);
@@ -439,7 +439,7 @@ async function getTenantFromRequest(req: Request): Promise<string | null> {
   await supabase.auth.admin.updateUserById(user.id, {
     app_metadata: { ...current, tenant_id: tenant.id },
   });
-  await supabase.from("profiles").update({ tenant_id: tenant.id }).eq("id", user.id);
+  await supabase.from("profiles").update({ tenant_id: tenant.id }).eq("id", user.id).is("tenant_id", null);
   return tenant.id;
 }
 
@@ -460,12 +460,13 @@ async function ownsStoryboardProject(projectId: unknown, tenantId: string): Prom
 /** Simple per-user daily cap on paid generations. */
 async function enforceDailyQuota(userId: string): Promise<void> {
   const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
-  const { count } = await supabase
-    .from("jobs")
-    .select("id", { count: "exact", head: true })
-    .eq("user_id", userId)
-    .gte("created_at", since);
-  if ((count ?? 0) >= DAILY_JOB_LIMIT) {
+  const [{ count: jobs }, { count: scripts }] = await Promise.all([
+    supabase.from("jobs").select("id", { count: "exact", head: true })
+      .eq("user_id", userId).gte("created_at", since),
+    supabase.from("scripts").select("id", { count: "exact", head: true })
+      .eq("user_id", userId).gte("created_at", since),
+  ]);
+  if ((jobs ?? 0) + (scripts ?? 0) >= DAILY_JOB_LIMIT) {
     throw new HttpError(429, "Daily generation limit reached");
   }
 }
@@ -1057,7 +1058,7 @@ Deno.serve(async (req: Request) => {
       if (!requestId) return json({ error: "Muapi submit failed", detail: submit }, 502);
       const job = await recordJob({
         tenantId,
-        userId: null,
+        userId: await getUserIdFromRequest(req),
         type: "storyboard-asset",
         model,
         requestId,
