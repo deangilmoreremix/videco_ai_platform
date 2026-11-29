@@ -1498,6 +1498,40 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@mediabunny/aac-encoder@npm:1.66.0":
+  version: 1.66.0
+  resolution: "@mediabunny/aac-encoder@npm:1.66.0"
+  peerDependencies:
+    mediabunny: ^1.0.0
+  checksum: 10c0/100a6baafe568fcf3951c6f8b1d984a3cd391fcb6cb2f79cc580de9bba1aebb38968f005560f1f83ef1117a591868de0efd937f41a035e98d4cfea36ecb4e57a
+  languageName: node
+  linkType: hard
+
+"@mediabunny/flac-encoder@npm:1.66.0":
+  version: 1.66.0
+  resolution: "@mediabunny/flac-encoder@npm:1.66.0"
+  peerDependencies:
+    mediabunny: ^1.0.0
+  checksum: 10c0/927d6b3a5685de76a01b1e758395962dd5502ad8aced589bf505fa2ac76f697a4e098308465f106d65af7a15411900098710c00bb649c229a4734ffff128a627
+  languageName: node
+  linkType: hard
+
+"@mediabunny/mp3-encoder@npm:1.66.0":
+  version: 1.66.0
+  resolution: "@mediabunny/mp3-encoder@npm:1.66.0"
+  peerDependencies:
+    mediabunny: ^1.0.0
+  checksum: 10c0/ef07af29c9ca3f7d3bd29e2f8a8fcf5cb4fd206219e714eaa722ae42fe89dea8fadca2429ce62346563ba063e56f4e34e20447f3c2cd8f0389f3791af68cbb75
+  languageName: node
+  linkType: hard
+
+"@mediapipe/tasks-vision@npm:1.2.3":
+  version: 1.2.3
+  resolution: "@mediapipe/tasks-vision@npm:1.2.3"
+  checksum: 10c0/e289ec74bc0f291ceefb250dbca4fc9443bdd6b54bd9c96ac2d1099b60c2e2398950c107a1a0dfb2d23b52b34f77667bb69745bbe3f759e1a7d746867b1e130c
+  languageName: node
+  linkType: hard
+
 "@netlify/functions@npm:^2.8.1":
   version: 2.8.2
   resolution: "@netlify/functions@npm:2.8.2"
@@ -1720,6 +1754,69 @@ __metadata:
   version: 4.0.547
   resolution: "@remotion/captions@npm:4.0.547"
   checksum: 10c0/346b9b881068a9d8b3df7b4e0b839d1a07a49f396dcab3555a1a941266be86076d0989fb530a3ead69d4ab7e173bbc07f107b8e2e6069acec51c283cdb715b19
+  languageName: node
+  linkType: hard
+
+"@remotion/licensing@npm:4.0.547":
+  version: 4.0.547
+  resolution: "@remotion/licensing@npm:4.0.547"
+  checksum: 10c0/57209f66d5e642292a1957822b2ebc4f0e725414350f2a9ab6ad39d7eda33d6734d79f33904f46cf42d01dcabec6c5dd146061e849bbe556046e49901c525241
+  languageName: node
+  linkType: hard
+
+"@remotion/lottie@npm:4.0.547":
+  version: 4.0.547
+  resolution: "@remotion/lottie@npm:4.0.547"
+  dependencies:
+    remotion: "npm:4.0.547"
+  peerDependencies:
+    lottie-web: ^5
+    react: ">=16.8.0"
+    react-dom: ">=16.8.0"
+  checksum: 10c0/473f7a8de14d908617e59d71914c367ceea3e1a17228c003170263b68f5d76ee0f4994fda894feae089686d816221280fee1fbc12a1982810595af75c43fb46c
+  languageName: node
+  linkType: hard
+
+"@remotion/media@npm:4.0.547":
+  version: 4.0.547
+  resolution: "@remotion/media@npm:4.0.547"
+  dependencies:
+    mediabunny: "npm:1.66.0"
+    remotion: "npm:4.0.547"
+    zod: "npm:4.6.7"
+  peerDependencies:
+    react: ">=16.8.0"
+    react-dom: ">=16.8.0"
+  checksum: 10c0/b62dfdf06d2a7118b64e3f1e8e03d848e130d7c422a9ebdd02d96551e19a5828b37eca86b1b81716cbcbcccf82293840fbad11476d4e7c12849a33213efb7841
+  languageName: node
+  linkType: hard
+
+"@remotion/player@npm:4.0.547":
+  version: 4.0.547
+  resolution: "@remotion/player@npm:4.0.547"
+  dependencies:
+    remotion: "npm:4.0.547"
+  peerDependencies:
+    react: ">=16.8.0"
+    react-dom: ">=16.8.0"
+  checksum: 10c0/e6b8e4a552e3c469ea063230f61cc51e01a55e5020c112fcad2f790e9a3cb442a378993c1c9a19c122127e6b06d76809fdc88c07fa9ab17259cee392273a0a99
+  languageName: node
+  linkType: hard
+
+"@remotion/web-renderer@npm:4.0.547":
+  version: 4.0.547
+  resolution: "@remotion/web-renderer@npm:4.0.547"
+  dependencies:
+    "@mediabunny/aac-encoder": "npm:1.66.0"
+    "@mediabunny/flac-encoder": "npm:1.66.0"
+    "@mediabunny/mp3-encoder": "npm:1.66.0"
+    "@remotion/licensing": "npm:4.0.547"
+    mediabunny: "npm:1.66.0"
+    remotion: "npm:4.0.547"
+  peerDependencies:
+    react: ">=18.0.0"
+    react-dom: ">=18.0.0"
+  checksum: 10c0/99d8d5277f3a5fdf077fc3940ffd1a5aa6301cf8c4380172941d1699b9ac69382227af67e10152c0074adcc3555fcfb76ddceb56d66f11b7a68673548ca9a6e0
   languageName: node
   linkType: hard
 
@@ -2088,6 +2185,29 @@ __metadata:
   version: 3.0.2
   resolution: "@types/d3-timer@npm:3.0.2"
   checksum: 10c0/c644dd9571fcc62b1aa12c03bcad40571553020feeb5811f1d8a937ac1e65b8a04b759b4873aef610e28b8714ac71c9885a4d6c127a048d95118f7e5b506d9e1
+  languageName: node
+  linkType: hard
+
+"@types/dom-mediacapture-transform@npm:^0.1.11":
+  version: 0.1.12
+  resolution: "@types/dom-mediacapture-transform@npm:0.1.12"
+  dependencies:
+    "@types/dom-webcodecs": "npm:*"
+  checksum: 10c0/340d31b37dd12c4c145d9cb1e10057376bcbefeb32833bb829a9cea430e04ddc6f5a942479f92ad9f33adb8ee0fe208675cb1f3f1ad501c8e8c50f0a14cd496c
+  languageName: node
+  linkType: hard
+
+"@types/dom-webcodecs@npm:*":
+  version: 0.1.19
+  resolution: "@types/dom-webcodecs@npm:0.1.19"
+  checksum: 10c0/bb6e04daf5c22eda547db38ddc000d978b5af6203a519962859439a14c3455ce89edeea33d9464f698872a3540971c20c7cda354a5535b1a3bc18cbdddcdf843
+  languageName: node
+  linkType: hard
+
+"@types/dom-webcodecs@npm:0.1.13":
+  version: 0.1.13
+  resolution: "@types/dom-webcodecs@npm:0.1.13"
+  checksum: 10c0/16683fd0330fdfbb867affec1c18fd493d88433a4ec66257579adc5d07b07e9492268b4401e9017b7388b13750722365b0392b375e39c84e74f564d5b4f634a4
   languageName: node
   linkType: hard
 
@@ -6445,6 +6565,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"lottie-web@npm:5.13.0":
+  version: 5.13.0
+  resolution: "lottie-web@npm:5.13.0"
+  checksum: 10c0/b463ad462169df3f7e04b7f3716274e269842554f1d72b8303ca7245628f2512982a59ae31698b3d57fbcda886228ae160fcb2aa518c6cecd8a95974db2458ee
+  languageName: node
+  linkType: hard
+
 "lru-cache@npm:^5.1.1":
   version: 5.1.1
   resolution: "lru-cache@npm:5.1.1"
@@ -6508,6 +6635,16 @@ __metadata:
   version: 1.1.0
   resolution: "math-intrinsics@npm:1.1.0"
   checksum: 10c0/7579ff94e899e2f76ab64491d76cf606274c874d8f2af4a442c016bd85688927fcfca157ba6bf74b08e9439dc010b248ce05b96cc7c126a354c3bae7fcb48b7f
+  languageName: node
+  linkType: hard
+
+"mediabunny@npm:1.66.0":
+  version: 1.66.0
+  resolution: "mediabunny@npm:1.66.0"
+  dependencies:
+    "@types/dom-mediacapture-transform": "npm:^0.1.11"
+    "@types/dom-webcodecs": "npm:0.1.13"
+  checksum: 10c0/d9f22f36471f20ce776760a7d204c324803ef1362670467fba2e13f2e17da56af7205049d4e9372b5b78bff3d187ebf625d892cdc33a2f4d33d2867aaf6c7c34
   languageName: node
   linkType: hard
 
@@ -7231,9 +7368,14 @@ __metadata:
     "@emotion/styled": "npm:^11.0.0"
     "@fontsource/urbanist": "npm:^5.1.0"
     "@huggingface/transformers": "npm:4.2.0"
+    "@mediapipe/tasks-vision": "npm:1.2.3"
     "@netlify/functions": "npm:^2.8.1"
     "@netlify/plugin-nextjs": "npm:^5.15.12"
     "@remotion/captions": "npm:4.0.547"
+    "@remotion/lottie": "npm:4.0.547"
+    "@remotion/media": "npm:4.0.547"
+    "@remotion/player": "npm:4.0.547"
+    "@remotion/web-renderer": "npm:4.0.547"
     "@remotion/whisper-webgpu": "npm:4.0.547"
     "@storybook/testing-react": "npm:^1.3.0"
     "@supabase/auth-helpers-nextjs": "npm:^0.7.1"
@@ -7263,6 +7405,7 @@ __metadata:
     jest: "npm:^29.7.0"
     jest-environment-jsdom: "npm:^29.7.0"
     ka-table: "npm:^12.0.3"
+    lottie-web: "npm:5.13.0"
     moment: "npm:^2.30.1"
     next: "npm:^13.5.11"
     next-compose-plugins: "npm:^2.2.1"
@@ -7292,6 +7435,7 @@ __metadata:
     react-video-thumbnail: "npm:^0.1.3"
     recharts: "npm:^2.12.2"
     regenerator-runtime: "npm:^0.14.1"
+    remotion: "npm:4.0.547"
     ts-jest: "npm:^29.2.5"
     typescript: "npm:^4.4.3"
     uuid: "npm:^9.0.0"
@@ -7971,6 +8115,16 @@ __metadata:
   version: 3.2.0
   resolution: "regexpp@npm:3.2.0"
   checksum: 10c0/d1da82385c8754a1681416b90b9cca0e21b4a2babef159099b88f640637d789c69011d0bc94705dacab85b81133e929d027d85210e8b8b03f8035164dbc14710
+  languageName: node
+  linkType: hard
+
+"remotion@npm:4.0.547":
+  version: 4.0.547
+  resolution: "remotion@npm:4.0.547"
+  peerDependencies:
+    react: ">=16.8.0"
+    react-dom: ">=16.8.0"
+  checksum: 10c0/efdeed530888a6b78c8ea607d5cc023c74e47fad21fa6f1c142d70d89d113e759ca200ba64fa798b56c2cd98dcfadbc6f6268107140fdb7e234fd80f672485c4
   languageName: node
   linkType: hard
 
@@ -9684,6 +9838,13 @@ __metadata:
     toposort: "npm:^2.0.2"
     type-fest: "npm:^2.19.0"
   checksum: 10c0/fe142141365eed0f78fb2e18bdd2f10bf101385dae12a5f9de14884448067bdca16a54b547fc0bffec04a098dd70b4519ff366422f3da006fd11a0717a7863ac
+  languageName: node
+  linkType: hard
+
+"zod@npm:4.6.7":
+  version: 4.6.7
+  resolution: "zod@npm:4.6.7"
+  checksum: 10c0/4ce2eb14034317b7254e347ca37b5ad591cf8333147030cf05b9b5d31692d45073f7f2747aa50cf8c6b29012194d2b22978cecc89969cf34a0d18e89d0ee7d7b
   languageName: node
   linkType: hard
 
