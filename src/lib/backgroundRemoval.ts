@@ -18,7 +18,7 @@ export const BG_REMOVAL_MAX_BYTES = 40 * 1024 * 1024;
 /** File types @bg0/browser 0.1.1 accepts (no HEIC/HEIF). */
 export function canRemoveBackground(file: File): boolean {
     return (
-        /^image\/(png|jpe?g|webp)$/i.test(file.type) &&
+        /^image\/(png|jpeg|webp)$/i.test(file.type) &&
         file.size <= BG_REMOVAL_MAX_BYTES
     );
 }

@@ -15,7 +15,6 @@ describe("canRemoveBackground", () => {
         for (const t of [
             "image/png",
             "image/jpeg",
-            "image/jpg",
             "image/webp",
         ]) {
             expect(canRemoveBackground(file(t))).toBe(true);
@@ -24,6 +23,8 @@ describe("canRemoveBackground", () => {
     it("rejects other types and oversized files", () => {
         expect(canRemoveBackground(file("image/gif"))).toBe(false);
         expect(canRemoveBackground(file("image/heic"))).toBe(false);
+        // @bg0/browser 0.1.1 accepts only the canonical "image/jpeg".
+        expect(canRemoveBackground(file("image/jpg"))).toBe(false);
         expect(canRemoveBackground(file("video/mp4"))).toBe(false);
         expect(
             canRemoveBackground(file("image/png", BG_REMOVAL_MAX_BYTES + 1)),
