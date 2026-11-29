@@ -36,6 +36,7 @@ import Pricing from "@components/common/pricing";
 import { Player } from "@components/features/player";
 import { useSession } from "@supabase/auth-helpers-react";
 import { Formik, Form, Field } from "formik";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/router";
 import { rem } from "polished";
 import { useEffect, useRef, useState } from "react";
@@ -47,6 +48,7 @@ import {
     FiImage,
     FiLink,
     FiRepeat,
+    FiScissors,
     FiType,
 } from "react-icons/fi";
 import { supabase } from "src/services";
@@ -56,6 +58,13 @@ import { useEditorStore } from "src/store/editor";
 import ThemeSidebar from "../theme-siderbar";
 import { PlayerSettings, PlayerSettingsType } from "./player-settings";
 import type { StoredCaptions } from "src/lib/captions";
+
+// The video editor (Remotion player + in-browser renderer) is heavy and
+// browser-only: load it on demand, never during SSR.
+const VideoEditorModal = dynamic(
+    () => import("@components/features/video-editor"),
+    { ssr: false },
+);
 
 type PagePreviewProps = {
     videoUrl: string;
@@ -86,21 +95,35 @@ export const PagePreview: React.FC<PagePreviewProps> = ({
         useState<PlayerSettingsType>("none");
     // AI captions shown in this preview (kept in sync with the captions panel).
     const [captions, setCaptions] = useState<StoredCaptions | null>(null);
+    // Set when captions change locally (captions panel, video editor), so a
+    // slower initial read can't overwrite them with stale data.
+    const captionsChangedRef = useRef(false);
+    const changeCaptions = (next: StoredCaptions | null) => {
+        captionsChangedRef.current = true;
+        setCaptions(next);
+    };
     useEffect(() => {
         if (!router.query.id) return;
+        let stale = false;
+        captionsChangedRef.current = false;
         supabase
             .from("videos")
             .select("captions, show_captions")
             .eq("id", router.query.id)
             .maybeSingle()
-            .then(({ data }) =>
+            .then(({ data }) => {
+                if (stale || captionsChangedRef.current) return;
                 setCaptions(
                     data?.show_captions === false
                         ? null
                         : data?.captions ?? null,
-                ),
-            );
+                );
+            });
+        return () => {
+            stale = true;
+        };
     }, [router.query.id]);
+    const videoEditor = useDisclosure();
     const { isOpen, onClose, onOpen } = useDisclosure();
     const secondaryButton = useDisclosure();
     const session = useSession();
@@ -308,9 +331,20 @@ export const PagePreview: React.FC<PagePreviewProps> = ({
                 isModalOpen={isModalOpen}
                 type={settingsModalType}
                 onCaptionsChange={(next, show) =>
-                    setCaptions(show ? next : null)
+                    changeCaptions(show ? next : null)
                 }
             />
+            {videoEditor.isOpen && router.query.id && (
+                <VideoEditorModal
+                    isOpen={videoEditor.isOpen}
+                    onClose={videoEditor.onClose}
+                    videoId={String(router.query.id)}
+                    onVideoChanged={({ url, showCaptions, captions }) => {
+                        setLatestUrl(url);
+                        changeCaptions(showCaptions ? captions : null);
+                    }}
+                />
+            )}
             <Text
                 textAlign="center"
                 fontSize={rem(32)}
@@ -563,6 +597,39 @@ export const PagePreview: React.FC<PagePreviewProps> = ({
                                     color="#9C9F9F"
                                 >
                                     Captions
+                                </Text>
+                            </Button>
+                            <Button
+                                onClick={videoEditor.onOpen}
+                                _hover={{
+                                    bg: "transparent",
+                                }}
+                                bg="transparent"
+                                display="flex"
+                                mt={10}
+                                flexDir="column"
+                                isDisabled={!router.query.id}
+                            >
+                                <Box
+                                    bg={"#e8eef0"}
+                                    boxShadow="1px 1px 4px  #959595"
+                                    width="40px"
+                                    height={12}
+                                    p={3}
+                                    display="flex"
+                                    alignItems="center"
+                                    mb={2}
+                                    justifyContent="center"
+                                    rounded="full"
+                                >
+                                    <FiScissors />
+                                </Box>
+                                <Text
+                                    fontWeight={400}
+                                    fontSize="12px"
+                                    color="#9C9F9F"
+                                >
+                                    Edit video
                                 </Text>
                             </Button>
                             <Button
