@@ -95,6 +95,7 @@ const Edit: React.FC = () => {
                 const aiUrl = await getPublicAiVideoUrl(id, {
                     aiId,
                     email: aiEmail,
+                    password: passwordAttempt,
                 }).catch(() => null);
                 setVideoUrl(aiUrl || video.url || "");
             } else {

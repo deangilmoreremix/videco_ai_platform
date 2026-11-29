@@ -26,6 +26,7 @@ import { FiArrowRight } from "react-icons/fi";
 import { usePersonalizedContent } from "src/hooks/usePersonalizedContent";
 import Head from "next/head";
 import { getPublicVideo, trackVideoEvent } from "src/services";
+import { openSafe } from "src/utils/safeUrl";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const Edit: React.FC<{ videoData: any }> = ({ videoData }) => {
@@ -72,6 +73,11 @@ const Edit: React.FC<{ videoData: any }> = ({ videoData }) => {
         video: _video,
     } = useEditorStore();
     const [locked, setLocked] = useState(false);
+    const playerSrc = `/embed/player/${encodeURIComponent(
+        String(router.query.id ?? ""),
+    )}?ai=${encodeURIComponent(
+        String(router.query.ai ?? ""),
+    )}&ai_email=${encodeURIComponent(String(router.query.ai_email ?? ""))}`;
     const [wrongPassword, setWrongPassword] = useState(false);
 
     // Loads through the videco_public_video RPC: anonymous viewers can't read
@@ -258,9 +264,7 @@ const Edit: React.FC<{ videoData: any }> = ({ videoData }) => {
                         )}
                         {!!videoRest.name && !router.query.method ? (
                             <iframe
-                                src={`/embed/player/${router.query.id}?ai=${
-                                    router.query.ai ?? ""
-                                }&ai_email=${router.query.ai_email ?? ""}`}
+                                src={playerSrc}
                                 style={{
                                     width: "100%",
                                     overflow: "hidden",
@@ -276,9 +280,7 @@ const Edit: React.FC<{ videoData: any }> = ({ videoData }) => {
                             />
                         ) : (
                             <iframe
-                                src={`/embed/player/${router.query.id}?ai=${
-                                    router.query.ai ?? ""
-                                }&ai_email=${router.query.ai_email ?? ""}`}
+                                src={playerSrc}
                                 style={{
                                     width: "100%",
                                     overflow: "hidden",
@@ -322,9 +324,9 @@ const Edit: React.FC<{ videoData: any }> = ({ videoData }) => {
                                         ml={4}
                                         variant="solid"
                                         onClick={() =>
-                                            window.open(
-                                                videoRest.primary_link ??
-                                                    "https://videco.io",
+                                            openSafe(
+                                                videoRest.primary_link,
+                                                "https://videco.io",
                                             )
                                         }
                                     >
@@ -338,9 +340,9 @@ const Edit: React.FC<{ videoData: any }> = ({ videoData }) => {
                                         color={brandKit.secondary_text_color}
                                         variant="gohst"
                                         onClick={() =>
-                                            window.open(
-                                                videoRest.secondary_link ??
-                                                    "https://videco.io",
+                                            openSafe(
+                                                videoRest.secondary_link,
+                                                "https://videco.io",
                                             )
                                         }
                                     >

@@ -1,5 +1,6 @@
 import { Box, Link } from "@chakra-ui/react";
 import { FiArrowRight } from "react-icons/fi";
+import { openSafe, safeHttpUrl } from "src/utils/safeUrl";
 import { motion } from "framer-motion";
 
 interface ElementData {
@@ -104,7 +105,7 @@ export const InteractiveButton = ({
                 onClick={async () => {
                     if (embeded) {
                         await updateClickAnalytics(id, element?.name);
-                        window.open(element?.url);
+                        openSafe(element?.url);
                     }
                 }}
                 pos="absolute"
@@ -118,7 +119,7 @@ export const InteractiveButton = ({
                 }}
                 px={12}
                 target="_new"
-                href={element?.link}
+                href={safeHttpUrl(element?.link)}
                 py={2}
                 justifyContent="center"
                 alignItems={"center"}

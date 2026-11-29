@@ -20,7 +20,9 @@ begin
   ) then
     alter table public.videos
       alter column password_protection type text
-      using case when password_protection then null else null end;
+      -- Previously protected videos stay locked (random password; the owner
+      -- sets a new one), instead of silently becoming public.
+      using case when password_protection then gen_random_uuid()::text else null end;
   end if;
 end $$;
 
@@ -93,12 +95,15 @@ begin
 end;
 $$;
 
--- Personalised campaign video for one lead: by ai_videos.id, or by the lead's
--- email (links built by src/utils/getEmailEmbedCode.ts carry ai_email).
+-- Personalised campaign video for one lead. Requires the lead's email (share
+-- links carry ai_email); ai_videos ids are sequential, so an id alone would
+-- let anyone enumerate every lead's video. Respects the parent video's
+-- password.
 create or replace function public.videco_public_ai_video(
   p_video_id uuid,
   p_ai_id bigint default null,
-  p_email text default null
+  p_email text default null,
+  p_password text default null
 )
 returns text
 language sql
@@ -108,12 +113,14 @@ set search_path = public
 as $$
   select a.url
   from public.ai_videos a
+  join public.videos v on v.id = p_video_id
   where a.og_video_id = p_video_id::text
-    and (
-      (p_ai_id is not null and a.id = p_ai_id)
-      or (p_ai_id is null and p_email is not null
-          and lower(a.contact ->> 'email') = lower(p_email))
-    )
+    and coalesce(v.status, '') <> 'deleted'
+    and (coalesce(nullif(v.password_protection, ''), 'false') = 'false'
+         or p_password is not distinct from v.password_protection)
+    and p_email is not null
+    and lower(a.contact ->> 'email') = lower(p_email)
+    and (p_ai_id is null or a.id = p_ai_id)
   order by a.created_at desc
   limit 1;
 $$;
@@ -151,16 +158,17 @@ begin
   end if;
 
   -- Keep only the fields the dashboards read, with bounded sizes.
+  -- The count is computed here, never taken from the caller.
   v_data := jsonb_strip_nulls(jsonb_build_object(
     'user_agent', left(p_data ->> 'user_agent', 500),
-    'count', least(coalesce((p_data ->> 'count')::int, 1), 1000000),
     'name', left(p_data ->> 'name', 300),
     'lead', left(p_data ->> 'lead', 320)
   ));
 
   if p_row_id is not null then
     update public.analytics
-      set data = v_data
+      set data = v_data || jsonb_build_object(
+        'count', coalesce((data ->> 'count')::int, 0) + 1)
       where id = p_row_id and video_id = p_video_id and event = p_event
       returning id into v_id;
     if v_id is not null then
@@ -169,17 +177,18 @@ begin
   end if;
 
   insert into public.analytics (video_id, user_id, tenant_id, event, data)
-  values (p_video_id, v_owner, v_tenant, p_event, v_data)
+  values (p_video_id, v_owner, v_tenant, p_event, v_data || '{"count": 1}'::jsonb)
   returning id into v_id;
   return v_id;
 end;
 $$;
 
 revoke all on function public.videco_public_video(uuid, text) from public;
-revoke all on function public.videco_public_ai_video(uuid, bigint, text) from public;
+drop function if exists public.videco_public_ai_video(uuid, bigint, text);
+revoke all on function public.videco_public_ai_video(uuid, bigint, text, text) from public;
 revoke all on function public.videco_track_event(uuid, text, uuid, jsonb) from public;
 grant execute on function public.videco_public_video(uuid, text) to anon, authenticated;
-grant execute on function public.videco_public_ai_video(uuid, bigint, text) to anon, authenticated;
+grant execute on function public.videco_public_ai_video(uuid, bigint, text, text) to anon, authenticated;
 grant execute on function public.videco_track_event(uuid, text, uuid, jsonb) to anon, authenticated;
 
 -- 3. leads: drop the anonymous read/write-everything policy --------------------
@@ -199,6 +208,13 @@ create policy "videco_videos_insert_own_folder" on storage.objects
     bucket_id = 'videco-videos'
     and (storage.foldername(name))[1] = auth.uid()::text
   );
+
+-- Media only, with a size cap (any signed-in user of the shared project can
+-- write to their own folder here).
+update storage.buckets
+  set file_size_limit = 524288000,
+      allowed_mime_types = array['video/*', 'audio/*', 'image/*']
+  where id = 'videco-videos';
 
 drop policy if exists "videco_videos_delete_own_folder" on storage.objects;
 create policy "videco_videos_delete_own_folder" on storage.objects

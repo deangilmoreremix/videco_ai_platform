@@ -328,15 +328,21 @@ export async function getPublicVideo(
     return (data as PublicVideo) ?? null;
 }
 
-/** A lead's personalised campaign video URL (by ai id or lead email). */
+/**
+ * A lead's personalised campaign video URL. Needs the lead's email (share
+ * links carry ai_email); the ai id alone is not accepted because ids are
+ * sequential. Pass the password if the video is protected.
+ */
 export async function getPublicAiVideoUrl(
     videoId: string,
-    opts: { aiId?: string | number; email?: string },
+    opts: { aiId?: string | number; email?: string; password?: string },
 ): Promise<string | null> {
+    if (!opts.email) return null;
     const { data, error } = await supabase.rpc("videco_public_ai_video", {
         p_video_id: videoId,
         p_ai_id: opts.aiId ? Number(opts.aiId) : null,
-        p_email: opts.email ?? null,
+        p_email: opts.email,
+        p_password: opts.password ?? null,
     });
     if (error) throw error;
     return (data as string) ?? null;
