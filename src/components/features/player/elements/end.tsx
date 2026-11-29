@@ -1,4 +1,5 @@
 import { Box, Flex, Link, Text, Image } from "@chakra-ui/react";
+import { safeHttpUrl } from "src/utils/safeUrl";
 import { FiRepeat } from "react-icons/fi";
 
 export const EndScreen = ({
@@ -49,7 +50,7 @@ export const EndScreen = ({
                         {endCTA.title}
                     </Text>
                     <Link
-                        href={endCTA.link}
+                        href={safeHttpUrl(endCTA.link)}
                         target="_blank"
                         bg="#17213B"
                         textColor="white"

@@ -21,11 +21,14 @@ import "ka-table/style.css";
 import { useRouter } from "next/router";
 import { useEffect, useState } from "react";
 import { useBrandKit } from "src/hooks/getBrandKit";
-import { useUserPlan } from "src/hooks/useUserPlan";
+import { useUserPlan, PlanRow } from "src/hooks/useUserPlan";
 import Image from "next/image";
 import { StepGenerate } from "./steps/generate";
 import { supabase } from "src/services";
-import { emailProvidersList } from "src/utils/getEmailEmbedCode";
+import {
+    emailProvidersList,
+    getEmailEmbedCode,
+} from "src/utils/getEmailEmbedCode";
 import {
     FiCopy,
     FiDownloadCloud,
@@ -35,14 +38,16 @@ import {
 } from "react-icons/fi";
 import { SharingPreview } from "./sharing-preview";
 import { rem } from "polished";
+import { PiBrowser } from "react-icons/pi";
 import { videoTypes } from "src/utils/video";
+import { IoMdBrowsers } from "react-icons/io";
 import ShareModal from "./share-modal";
 import ShareModalVideo from "./share-modal-video";
 
 type PagePreviewProps = {
     videoUrl: string;
     videoType: string;
-    meta: Record<string, unknown>;
+    meta: { title?: string; desc?: string; [key: string]: unknown };
 };
 export const PageAiVideos: React.FC<PagePreviewProps> = ({
     videoUrl,
@@ -53,7 +58,7 @@ export const PageAiVideos: React.FC<PagePreviewProps> = ({
     const toast = useToast();
     const [emailProvider, setEmailProvider] = useState<{
         value: string;
-        label: string;
+        label?: string;
     }>();
     const { getBrandKit } = useBrandKit();
     const [loading, setLoading] = useState(false);
@@ -65,12 +70,12 @@ export const PageAiVideos: React.FC<PagePreviewProps> = ({
         primary_text_color: "#ffffff",
         secondary_text_color: "#ffffff",
     });
-    const [plan, setPlan] = useState<unknown>();
+    const [plan, setPlan] = useState<PlanRow & { name?: string }>();
     const session = useSession();
     const [showPricing, setShowPricing] = useState<boolean>(false);
     const user = session?.user;
     const { getPlan } = useUserPlan();
-    const { isOpen, onClose } = useDisclosure();
+    const { isOpen, onOpen, onClose } = useDisclosure();
     useEffect(() => {
         const plan = async () => {
             const fetchPlan = await getPlan(user?.id);
@@ -414,7 +419,7 @@ export const PageAiVideos: React.FC<PagePreviewProps> = ({
                                             platform
                                         </Text>
                                         <ShareModal
-                                            videoId={router.query.id}
+                                            videoId={router.query.id as string}
                                             ogURL={videoUrl}
                                         />
                                         {/* <Select
@@ -527,7 +532,7 @@ export const PageAiVideos: React.FC<PagePreviewProps> = ({
                                         maxW="md"
                                     >
                                         <ShareModalVideo
-                                            videoId={router.query.id}
+                                            videoId={router.query.id as string}
                                             ogURL={videoUrl}
                                         />
                                     </Box>

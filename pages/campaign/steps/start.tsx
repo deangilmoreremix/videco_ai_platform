@@ -29,7 +29,7 @@ import {
 } from "@chakra-ui/react";
 import { useRouter } from "next/router";
 import { useSession } from "@supabase/auth-helpers-react";
-import { supabase } from "src/services";
+import { supabase, pollUntilDone } from "src/services";
 import { useEditorStore } from "src/store/editor";
 import { AudioRecorder } from "react-audio-voice-recorder";
 import { processAIVideos } from "src/services/api/createAIPreview";
@@ -197,12 +197,7 @@ const Start: React.FC = () => {
         try {
             const result = await uploadVideoToStorageDirect(url);
             const startJob = await createAIPreview({
-                audio: result.data?.public_url
-                    ? result.data.public_url.replace(
-                          /\.(mp4|webm|mov|m3u8)$/,
-                          ".mp3",
-                      )
-                    : result.data?.public_url || "",
+                audio: result?.data?.public_url || "",
                 video_id: router.query.id,
                 language: language,
                 userId: user.id,
@@ -215,6 +210,23 @@ const Start: React.FC = () => {
                 runningJobID.current = (
                     startJob as { data: { job_id: string } }
                 ).data.job_id;
+                // The voice clone + preview finish inside the request, often
+                // before the realtime subscription sees the job, so complete
+                // the step from the poll result too.
+                pollUntilDone(runningJobID.current)
+                    .then((res) => {
+                        if (res.status === "completed") {
+                            setJobUpdates("completed");
+                            setJobUpdateMessages(
+                                "Voice cloning is done. Peparing the audio player",
+                            );
+                        } else if (res.status === "failed") {
+                            setJobUpdateMessages(
+                                "Something went wrong with ai voice creation. Please refresh and try again.",
+                            );
+                        }
+                    })
+                    .catch((e) => console.warn("[preview] polling failed:", e));
                 setJobUpdateMessages(
                     "AI is generating your voice. This might take a few minutes. Hang on. Please don't close this window.",
                 );
@@ -389,11 +401,7 @@ const Start: React.FC = () => {
 
         try {
             const { uploadToStorage } = await import("src/services");
-            const result = await uploadToStorage(
-                videoFile,
-                "uploads",
-                "default",
-            );
+            const result = await uploadToStorage(videoFile);
             const publicUrl = result.url;
             setVideoLoading(false);
             if (publicUrl) {
@@ -499,24 +507,37 @@ const Start: React.FC = () => {
     };
     const generateVideosAndUploadCSV = async () => {
         convertCsvData(csvData).forEach(async (el) => {
+            // Store the lead's website only; the LinkedIn session cookie is
+            // sent to the server for the screenshot and never saved.
             const dbData = await updateAIDB(
                 el.email,
                 el.fname,
                 el.lname,
-                `${el.website}&cookies=li_at=${linkedinCookie};+Domain=www.linkedin.com;+Secure;+HttpOnly`,
+                el.website,
             );
 
-            const _startJob = await processAIVideos({
+            const startJob = (await processAIVideos({
                 og_video_public_id: originalVideoPubId,
+                // Lipsync needs a fetchable URL. Do not send video_id here:
+                // the server would overwrite the template video with each
+                // lead's personalised result.
+                video_url: video?.url,
                 voice_id: voiceID,
                 background: background,
                 ai_video_id: dbData?.[0].id,
                 language: language,
                 greeting: the_greeting(language, greeting),
                 text: el.fname,
-                website: `${el.website}&cookies=li_at=${linkedinCookie};+Domain=www.linkedin.com;+Secure;+HttpOnly`,
+                website: el.website,
                 voiceCloningEnabled: voiceCloningEnabled,
-            });
+            })) as { data?: { job_id?: string } };
+            // Drive the job to completion; the poll updates ai_videos,
+            // which the generate step's realtime subscription listens to.
+            if (startJob?.data?.job_id) {
+                pollUntilDone(startJob.data.job_id).catch((e) =>
+                    console.warn("[campaign] polling failed:", e),
+                );
+            }
         });
         setJobsGenerated(true);
     };

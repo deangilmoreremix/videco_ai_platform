@@ -22,7 +22,7 @@ import { supabase } from "src/services";
 
 const New: React.FC = () => {
     const [, setLoading] = useState(true);
-    const [, setLoadingCampaign] = useState(false);
+    const [loadingCampaign, setLoadingCampaign] = useState(false);
     const [, setLoadingUpload] = useState(false);
     const [needUpgrade, setNeedUpgrade] = useState(false);
     const [videoData, setVideoData] =
@@ -175,10 +175,12 @@ const New: React.FC = () => {
         { title: "CSV Upload", description: "CSV Upload" },
     ];
 
-    const { _activeStep, _setActiveStep } = useSteps({
-        index: 1,
-        count: steps.length,
-    });
+    const { activeStep: _activeStep, setActiveStep: _setActiveStep } = useSteps(
+        {
+            index: 1,
+            count: steps.length,
+        },
+    );
 
     const _activeStepText = steps[_activeStep].description;
 

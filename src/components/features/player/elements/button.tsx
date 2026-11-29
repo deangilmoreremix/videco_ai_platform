@@ -1,5 +1,6 @@
 import { Box, Link } from "@chakra-ui/react";
 import { FiArrowRight } from "react-icons/fi";
+import { openSafe, safeHttpUrl } from "src/utils/safeUrl";
 import { motion } from "framer-motion";
 
 interface ElementData {
@@ -13,15 +14,12 @@ interface ElementData {
 }
 
 interface InteractiveButtonProps {
-    _handleDragEnd: (element: ElementData, d: { x: number; y: number }) => void;
+    handleDragEnd?: (element: unknown, d: unknown) => void;
     element: ElementData;
-    _handleDragStart: (
-        element: ElementData,
-        d: { x: number; y: number },
-    ) => void;
+    handleDragStart?: (element: unknown, d: unknown) => void;
     embeded: boolean;
-    _constraintsRef: { current: HTMLElement | null };
-    _isLargerThan800: boolean;
+    constraintsRef?: { current: HTMLElement | null };
+    isLargerThan800?: boolean;
     id: string;
     updateClickAnalytics: (
         videoId: string,
@@ -30,12 +28,12 @@ interface InteractiveButtonProps {
 }
 
 export const InteractiveButton = ({
-    _handleDragEnd,
+    handleDragEnd: _handleDragEnd,
     element,
-    _handleDragStart,
+    handleDragStart: _handleDragStart,
     embeded,
-    _constraintsRef,
-    _isLargerThan800,
+    constraintsRef: _constraintsRef,
+    isLargerThan800: _isLargerThan800,
     id,
     updateClickAnalytics,
 }: InteractiveButtonProps) => {
@@ -107,7 +105,7 @@ export const InteractiveButton = ({
                 onClick={async () => {
                     if (embeded) {
                         await updateClickAnalytics(id, element?.name);
-                        window.open(element?.url);
+                        openSafe(element?.url);
                     }
                 }}
                 pos="absolute"
@@ -121,7 +119,8 @@ export const InteractiveButton = ({
                 }}
                 px={12}
                 target="_new"
-                href={element?.link}
+                rel="noopener noreferrer"
+                href={safeHttpUrl(element?.link)}
                 py={2}
                 justifyContent="center"
                 alignItems={"center"}
@@ -140,7 +139,7 @@ export const InteractiveButton = ({
                             marginTop: "2px",
                         }}
                     />
-                    {console.log("element", element)}
+                    {console.log("element", element) as undefined}
                 </Box>
             </Link>
         </motion.div>

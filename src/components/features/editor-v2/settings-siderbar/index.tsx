@@ -12,11 +12,11 @@ import {
 import React from "react";
 import { CloseIcon } from "@chakra-ui/icons";
 import { Formik } from "formik";
-import { useEditorStore } from "src/store/editor";
+import { useEditorStore, InteractiveElementType } from "src/store/editor";
 
 type SettingsSidebarProps = {
     toggleSettingsWindow?: (element: unknown) => void;
-    activeElement?: Record<string, unknown>;
+    activeElement?: InteractiveElementType;
 };
 
 export const SettingsSidebar = ({
@@ -75,7 +75,7 @@ export const SettingsSidebar = ({
                     updateInteractiveElements({ ...activeElement, ...values });
                 }}
             >
-                {({ handleChange, handleSubmit, values }) => (
+                {({ handleChange, handleSubmit, handleBlur, values }) => (
                     <form onSubmit={handleSubmit}>
                         {activeElement?.type === "link" && (
                             <>

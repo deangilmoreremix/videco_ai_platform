@@ -19,7 +19,8 @@ import {
     ModalOverlay,
     Select,
 } from "@chakra-ui/react";
-import { submitTextToVideo, pollJob } from "src/services";
+import { pollUntilDone } from "src/services";
+import { processAIVideos } from "src/services/api/createAIPreview";
 import { useRouter } from "next/router";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "src/services";
@@ -30,21 +31,21 @@ import { greetings, the_greeting } from "src/utils/voice";
 interface StepImportProps {
     children?: React.ReactNode;
     setIsOpen?: () => void;
-    user?: { id?: string; app_metadata?: Record<string, unknown> };
+    user?: string | { id?: string; app_metadata?: Record<string, unknown> };
 }
 export const StepGenerate: React.FC<StepImportProps> = () => {
     const [, setLoading] = useState(false);
-    const [AIVideos, setAIVideos] = useState<Record<string, unknown>[]>([]);
-    const [activePreviewVideo, setActivePreviewVideo] =
-        useState<Record<string, unknown>>();
-    const { isOpen, onClose } = useDisclosure();
+    const [AIVideos, setAIVideos] = useState<any[]>([]);
+    const [activePreviewVideo, setActivePreviewVideo] = useState<any>();
+    const { isOpen, onOpen, onClose } = useDisclosure();
     const previewModal = useDisclosure();
     const router = useRouter();
     const [greeting, setGreeting] = useState("Hello");
     const [background, setBackground] = useState("website");
-    const [regenerateData, setRegenerateData] =
-        useState<Record<string, unknown>>();
+    const [regenerateData, setRegenerateData] = useState<any>();
     const [language, setLanguage] = useState<string>("");
+    const [_originalVideoPubId, setOriginalVideoPubId] = useState<string>("");
+    const [sourceVideoUrl, setSourceVideoUrl] = useState<string>("");
     const session = useSession();
     const user = session?.user;
 
@@ -121,6 +122,7 @@ export const StepGenerate: React.FC<StepImportProps> = () => {
                     data[0]?.url.split("/").pop().replace(".mp4", ""),
                 );
                 setLanguage(data[0]?.language);
+                setSourceVideoUrl(data[0]?.url || "");
             }
         } catch (error) {
             console.log("error..", error);
@@ -132,16 +134,18 @@ export const StepGenerate: React.FC<StepImportProps> = () => {
         fname: string,
         website: string,
     ) => {
-        const prompt = `${the_greeting(language, greeting)} ${fname} ${
-            background === "website" ? website : ""
-        }`.trim();
-        const { job } = await submitTextToVideo(prompt, {
-            tenant_id: user?.app_metadata?.tenant_id,
+        // Re-run the lipsync for this lead (same path as the campaign step).
+        const res = (await processAIVideos({
+            ai_video_id,
+            video_url: sourceVideoUrl,
+            greeting: the_greeting(language, greeting),
+            text: fname,
+            website: background === "website" ? website : undefined,
             user_id: user?.id,
-        });
-        if (job?.id) {
-            pollJob(job.id).catch((e) =>
-                console.warn("[generate] pollJob failed:", e),
+        })) as { data?: { job_id?: string } };
+        if (res?.data?.job_id) {
+            pollUntilDone(res.data.job_id).catch((e) =>
+                console.warn("[generate] polling failed:", e),
             );
         }
     };

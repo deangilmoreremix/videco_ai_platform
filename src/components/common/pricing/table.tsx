@@ -23,30 +23,30 @@ interface PricingTableProps {
 export const PricingTable = ({ user, expanded }: PricingTableProps) => {
     const [selectedPlan, setSelectedPlan] = useState("growth");
     const [isLoading, setIsLoading] = useState(false);
+    const [frequency, setFrequency] = useState("month");
 
     const handleBuy = async () => {
         setIsLoading(true);
         await handleSubscriptions();
     };
     const handleSubscriptions = async () => {
-        // Stack is Supabase + Muapi + OpenAI only (no Stripe).
-        // Persist the user's selected plan to their profile for visibility.
-        const isScalePlan = selectedPlan === "scale";
-        if (!isScalePlan) {
-            await supabase
+        // No payment provider is connected (the stack is Muapi + OpenAI +
+        // Supabase), so record the chosen plan for follow-up.
+        try {
+            const { error } = await supabase
                 .from("profiles")
                 .update({
                     desired_plan: planSelector(selectedPlan, frequency),
-                    plan_name: selectedPlan,
                 })
                 .eq("id", user.id);
+            if (error) throw error;
             alert(
-                "Plan preference saved. Billing is handled separately from this build.",
+                "Thanks! Your plan choice is saved and our team will contact you to activate it.",
             );
+        } catch (e) {
+            alert((e as Error).message || "Could not save your plan choice");
+        } finally {
             setIsLoading(false);
-        } else {
-            setIsLoading(false);
-            alert("this plan is coming soon. Please select another plan");
         }
     };
 

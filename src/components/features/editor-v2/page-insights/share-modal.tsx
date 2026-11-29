@@ -15,7 +15,17 @@ import {
 } from "@chakra-ui/react";
 import { useState } from "react";
 import { FiShare2 } from "react-icons/fi";
-import { emailProvidersList } from "src/utils/getEmailEmbedCode";
+import {
+    emailProvidersList,
+    getEmailEmbedCode,
+} from "src/utils/getEmailEmbedCode";
+
+interface Provider {
+    value: string;
+    label: string;
+    description?: string;
+    fileType?: string;
+}
 
 interface ShareModalProps {
     videoId: string;
@@ -65,8 +75,9 @@ const ShareModal = ({ videoId, ogURL }: ShareModalProps) => {
         }, 9000);
     };
 
-    const filteredProviders = emailProvidersList().filter((_provider) =>
-        _provider.label.toLowerCase().includes(search.toLowerCase()),
+    const filteredProviders: Provider[] = emailProvidersList().filter(
+        (_provider) =>
+            _provider.label.toLowerCase().includes(search.toLowerCase()),
     );
 
     return (

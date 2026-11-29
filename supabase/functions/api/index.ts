@@ -13,7 +13,7 @@
 //   - Audio (MMAudio text-to-audio, video-to-audio)
 //   - AI Video Effects (Wan AI Effects: stylization, restoration, animation)
 //   - Image enhancement (upscale, background-remover, face-swap, colorize)
-//   - Account (balance, keys)
+//   - (Muapi account / key management is deliberately not exposed)
 //   - File upload (pass-through to Muapi for hosted URLs)
 //   - OpenAI: script generation, content ideas, captions
 //   - Storyboarding (project + character + scene + shot CRUD + asset generation)
@@ -38,8 +38,59 @@ const WEBHOOK_SHARED_SECRET = Deno.env.get("WEBHOOK_SHARED_SECRET") || "";
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 const MUAPI_BASE = "https://api.muapi.ai/api/v1";
 
+// Optional: a public URL Muapi should call when a prediction finishes
+// (e.g. https://<site>/functions/v1/webhooks/muapi behind an endpoint that
+// does not require a Supabase JWT). Unset by default: jobs are completed by
+// the client polling GET /api/jobs?id=..&action=poll (pollUntilDone).
+// Muapi cannot send custom headers, so the shared secret rides as ?secret=.
+const MUAPI_WEBHOOK_URL = Deno.env.get("MUAPI_WEBHOOK_URL") || "";
+const WEBHOOK_URL = MUAPI_WEBHOOK_URL
+  ? `${MUAPI_WEBHOOK_URL}${MUAPI_WEBHOOK_URL.includes("?") ? "&" : "?"}${
+      WEBHOOK_SHARED_SECRET ? `secret=${encodeURIComponent(WEBHOOK_SHARED_SECRET)}` : ""
+    }`.replace(/[?&]$/, "")
+  : "";
+
+const LIPSYNC_MODEL = Deno.env.get("MUAPI_LIPSYNC_MODEL") || "sync-lipsync";
+
+// Videco runs on Muapi + OpenAI + Supabase only. Muapi has no voice cloning,
+// TTS or compositing, so voices come from OpenAI TTS and personalised videos
+// are Muapi lip-syncs of the user's recording.
+const MEDIA_BUCKET = Deno.env.get("VIDECO_MEDIA_BUCKET") || "videco-videos";
+const T2V_MODEL = "veo3-fast-text-to-video";
+
+const requestIdOf = (submit: any): string | undefined =>
+  submit?.request_id || submit?.data?.request_id || submit?.id;
+
+const uploadedUrlOf = (upload: any): string | undefined =>
+  upload?.url || upload?.public_url || upload?.data?.url ||
+  (typeof upload === "string" ? upload : undefined);
+
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: corsHeaders });
+
+/** Error with an HTTP status, turned into a JSON response by the router. */
+class HttpError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+/** Constant-time string comparison (webhook secrets). */
+function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+const MAX_TEXT = 4000;
+const capText = (v: unknown, max = MAX_TEXT): string =>
+  typeof v === "string" ? v.slice(0, max) : "";
+const OPENAI_TEXT_MODELS = ["gpt-4o-mini", "gpt-4o"];
+const pickTextModel = (m: unknown) =>
+  typeof m === "string" && OPENAI_TEXT_MODELS.includes(m) ? m : "gpt-4o-mini";
+const MAX_UPLOAD_BYTES = 500 * 1024 * 1024;
+const DAILY_JOB_LIMIT = Number(Deno.env.get("VIDECO_DAILY_JOB_LIMIT") || "200");
 
 // ============================================================================
 // Muapi helpers
@@ -49,8 +100,13 @@ async function muapiSubmit(
   payload: Record<string, unknown>,
   queryParams: Record<string, string> = {}
 ): Promise<any> {
+  if (!/^[a-z0-9][a-z0-9._-]*$/i.test(endpoint) || !Object.hasOwn(MODELS, endpoint)) {
+    throw new HttpError(400, `Unsupported model: ${String(endpoint).slice(0, 60)}`);
+  }
   const url = new URL(`${MUAPI_BASE}/${endpoint}`);
-  for (const [k, v] of Object.entries(queryParams)) url.searchParams.set(k, v);
+  const params = { ...queryParams };
+  if (!params.webhook && WEBHOOK_URL) params.webhook = WEBHOOK_URL;
+  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
   const res = await fetch(url.toString(), {
     method: "POST",
     headers: { "x-api-key": MUAPI_API_KEY, "Content-Type": "application/json" },
@@ -92,20 +148,6 @@ async function muapiUpload(file: File): Promise<any> {
   return res.json();
 }
 
-async function muapiUploadFromUrl(url: string): Promise<any> {
-  const fileRes = await fetch(url);
-  if (!fileRes.ok) throw new Error(`Failed to fetch ${url}`);
-  const blob = await fileRes.blob();
-  const fd = new FormData();
-  fd.append("file", blob, "input.bin");
-  const res = await fetch(`${MUAPI_BASE}/upload_file`, {
-    method: "POST",
-    headers: { "x-api-key": MUAPI_API_KEY },
-    body: fd,
-  });
-  return res.json();
-}
-
 // ============================================================================
 // OpenAI helpers
 // ============================================================================
@@ -122,6 +164,52 @@ async function openaiResponses(
     body: JSON.stringify({ input, ...opts }),
   });
   return res.json();
+}
+
+/** OpenAI TTS voices (stored per user in profiles.ai_voice_id). */
+const OPENAI_VOICES = ["alloy", "echo", "fable", "onyx", "nova", "shimmer"];
+
+/** OpenAI TTS -> upload to Muapi -> hosted audio URL usable by lipsync. */
+async function synthesizeVoiceToMuapi(text: string, voice = "alloy"): Promise<string> {
+  const allowed = OPENAI_VOICES;
+  const res = await fetch("https://api.openai.com/v1/audio/speech", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${OPENAI_API_KEY}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: "tts-1",
+      input: text,
+      voice: allowed.includes(voice) ? voice : "alloy",
+    }),
+  });
+  if (!res.ok) throw new Error(`OpenAI TTS failed: ${res.status} ${await res.text()}`);
+  const fd = new FormData();
+  fd.append("file", new Blob([await res.arrayBuffer()], { type: "audio/mpeg" }), "voice.mp3");
+  const upload = await fetch(`${MUAPI_BASE}/upload_file`, {
+    method: "POST",
+    headers: { "x-api-key": MUAPI_API_KEY },
+    body: fd,
+  }).then((r) => r.json());
+  const url = uploadedUrlOf(upload);
+  if (!url) throw new Error(`Muapi audio upload failed: ${JSON.stringify(upload)}`);
+  return url;
+}
+
+/** The user's chosen OpenAI voice (set at the voice-preview step). */
+async function getUserVoice(userId: string | null): Promise<string | null> {
+  if (!userId) return null;
+  const { data } = await supabase.from("profiles").select("ai_voice_id").eq("id", userId).maybeSingle();
+  const v = (data as any)?.ai_voice_id;
+  return OPENAI_VOICES.includes(v) ? v : null;
+}
+
+/** Speak `text` in the requested or saved voice; returns a hosted mp3 URL. */
+async function speakAsUser(text: string, opts: { userId: string | null; voice?: string | null }): Promise<string> {
+  const voice = (opts.voice && OPENAI_VOICES.includes(opts.voice) ? opts.voice : null) ||
+    (await getUserVoice(opts.userId)) || "alloy";
+  return synthesizeVoiceToMuapi(text, voice);
 }
 
 async function openaiExtractText(resp: any): Promise<string> {
@@ -151,7 +239,11 @@ type JobType =
   | "music-extend"
   | "audio-t2a"
   | "audio-v2v"
-  | "storyboard-asset";
+  | "storyboard-asset"
+  | "ai-preview"
+  | "ai-clone"
+  | "ai-process"
+  | "ai-onboarding";
 
 type ResourceType = "video" | "image" | "audio" | "music" | "storyboard";
 
@@ -183,20 +275,61 @@ async function recordJob(opts: {
   return data;
 }
 
+/** Normalise Muapi result shapes into a list of URLs. */
+function extractOutputUrls(result: any): string[] {
+  const raw = result?.outputs ?? result?.data?.outputs;
+  if (Array.isArray(raw) && raw.length) {
+    return raw
+      .map((o: any) => (typeof o === "string" ? o : o?.url))
+      .filter(Boolean);
+  }
+  const single =
+    result?.video?.url || result?.image?.url || result?.url || result?.public_url;
+  return single ? [single] : [];
+}
+
+/**
+ * When a job was started for an existing row (clone -> videos.id,
+ * campaign -> ai_videos.id), write the result back to that row so the
+ * UI's realtime subscriptions pick it up.
+ */
+async function updateSourceRows(job: any, status: "completed" | "failed", url?: string) {
+  const videoId = job?.input?.video_id;
+  const aiVideoId = job?.input?.ai_video_id;
+  // Only ever write into rows owned by the job's user.
+  if (!job?.user_id) return;
+  if (videoId) {
+    await supabase
+      .from("videos")
+      .update(
+        status === "completed"
+          ? { final_url: url, url, preview: url, media_status: "completed" }
+          : { media_status: "failed" },
+      )
+      .eq("id", videoId)
+      .eq("user_id", job.user_id);
+  }
+  if (aiVideoId) {
+    await supabase
+      .from("ai_videos")
+      .update(status === "completed" ? { status: "completed", url } : { status: "failed" })
+      .eq("id", aiVideoId)
+      .eq("user_id", job.user_id);
+  }
+}
+
 async function persistOutputs(
   job: any,
   result: any,
   resourceType: ResourceType
 ): Promise<{ outputs: string[]; resource?: any }> {
-  const outputs: string[] =
-    result.outputs ||
-    result.video?.url
-      ? [result.video.url]
-      : result.image?.url
-      ? [result.image.url]
-      : result.url
-      ? [result.url]
-      : [];
+  const outputs = extractOutputUrls(result);
+
+  if (job?.input?.video_id || job?.input?.ai_video_id) {
+    // Result belongs to an existing row; don't create a duplicate video.
+    if (outputs.length) await updateSourceRows(job, "completed", outputs[0]);
+    return { outputs };
+  }
 
   if (!outputs.length || !job) return { outputs };
 
@@ -276,23 +409,96 @@ async function finalizeJob(
 // Auth helpers
 // ============================================================================
 async function getTenantFromRequest(req: Request): Promise<string | null> {
-  // Option 1: x-tenant-id header (preferred for browser SDK calls)
-  const headerTenant = req.headers.get("x-tenant-id");
-  if (headerTenant) return headerTenant;
-
-  // Option 2: JWT-based tenant_id
+  // Derive the tenant from server-controlled data only. user_metadata and
+  // profiles.tenant_id are writable by the user themselves (auth.updateUser
+  // / profiles RLS), so trusting them would let anyone join any tenant.
   const auth = req.headers.get("authorization");
   if (!auth) return null;
   const token = auth.replace("Bearer ", "");
   const { data } = await supabase.auth.getUser(token);
-  const tenantId = (data.user?.app_metadata as any)?.tenant_id;
-  return tenantId || null;
+  const user = data.user;
+  if (!user) return null;
+
+  const existing = (user.app_metadata as any)?.tenant_id;
+  if (existing) return existing;
+
+  // First Videco request from this user: give them their own tenant.
+  const { data: tenant, error } = await supabase
+    .from("tenants")
+    .insert({ name: user.email ?? "Default Tenant" })
+    .select("id")
+    .single();
+  if (error) {
+    console.error("[api] tenant provisioning failed", error);
+    return null;
+  }
+  // Re-read before writing so other apps' app_metadata keys are preserved.
+  const { data: fresh } = await supabase.auth.admin.getUserById(user.id);
+  const current = (fresh?.user?.app_metadata as any) || user.app_metadata || {};
+  if (current.tenant_id) return current.tenant_id; // lost a race; keep theirs
+  await supabase.auth.admin.updateUserById(user.id, {
+    app_metadata: { ...current, tenant_id: tenant.id },
+  });
+  await supabase.from("profiles").update({ tenant_id: tenant.id }).eq("id", user.id).is("tenant_id", null);
+  return tenant.id;
+}
+
+/** Caller must own the row (rows are owned by user_id, as in RLS). */
+async function ownsRow(table: "videos" | "ai_videos", id: unknown, userId: string | null): Promise<boolean> {
+  if (!userId || id == null || id === "") return false;
+  const { data } = await supabase.from(table).select("id").eq("id", id).eq("user_id", userId).maybeSingle();
+  return !!data;
+}
+
+async function ownsStoryboardProject(projectId: unknown, tenantId: string): Promise<boolean> {
+  if (!projectId) return false;
+  const { data } = await supabase
+    .from("storyboard_projects").select("id").eq("id", projectId).eq("tenant_id", tenantId).maybeSingle();
+  return !!data;
+}
+
+/** Simple per-user daily cap on paid generations. */
+async function enforceDailyQuota(userId: string): Promise<void> {
+  const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+  const [{ count: jobs }, { count: scripts }] = await Promise.all([
+    supabase.from("jobs").select("id", { count: "exact", head: true })
+      .eq("user_id", userId).gte("created_at", since),
+    supabase.from("scripts").select("id", { count: "exact", head: true })
+      .eq("user_id", userId).gte("created_at", since),
+  ]);
+  if ((jobs ?? 0) + (scripts ?? 0) >= DAILY_JOB_LIMIT) {
+    throw new HttpError(429, "Daily generation limit reached");
+  }
+}
+
+/** Owner of a video, for attributing anonymous viewer submissions. */
+async function videoOwner(videoId: unknown): Promise<{ id: string; user_id: string; tenant_id: string | null } | null> {
+  if (typeof videoId !== "string" || !/^[0-9a-f-]{36}$/i.test(videoId)) return null;
+  const { data } = await supabase.from("videos").select("id, user_id, tenant_id").eq("id", videoId).maybeSingle();
+  return (data as any) || null;
+}
+
+const str = (v: unknown, max: number): string | null =>
+  typeof v === "string" ? v.slice(0, max) : v == null ? null : String(v).slice(0, max);
+
+/** Keep anonymous JSON payloads small. */
+function limitJson(v: unknown): Record<string, unknown> {
+  if (!v || typeof v !== "object") return {};
+  const text = JSON.stringify(v);
+  return text.length > 20000 ? { truncated: true } : (v as Record<string, unknown>);
+}
+
+async function getUserIdFromRequest(req: Request): Promise<string | null> {
+  const auth = req.headers.get("authorization");
+  if (!auth) return null;
+  const { data } = await supabase.auth.getUser(auth.replace("Bearer ", ""));
+  return data.user?.id || null;
 }
 
 // ============================================================================
 // Muapi capability map
 // ============================================================================
-const MODELS = {
+const MODELS: Record<string, { type: string; resource: string }> = {
   // Image generation
   "flux-schnell": { type: "text-to-image", resource: "image" },
   "flux-dev": { type: "text-to-image", resource: "image" },
@@ -331,7 +537,7 @@ const MODELS = {
   "grok-imagine-image-to-video": { type: "image-to-video", resource: "video" },
   // Lip-sync
   "sync-lipsync": { type: "lip-sync", resource: "video" },
-  "latent-sync": { type: "lip-sync", resource: "video" },
+  "latentsync-video": { type: "lip-sync", resource: "video" },
   "creatify-lipsync": { type: "lip-sync", resource: "video" },
   "veed-lipsync": { type: "lip-sync", resource: "video" },
   // Music
@@ -343,6 +549,10 @@ const MODELS = {
   "mmaudio-v2-video-to-video": { type: "audio-v2v", resource: "audio" },
   // AI video effects (Wan)
   "generate_wan_ai_effects": { type: "video-effects", resource: "video" },
+  // Defaults used by the image / face-swap routes
+  "image-upscale": { type: "upscale", resource: "image" },
+  "background-remover": { type: "background-remover", resource: "image" },
+  "face-swap": { type: "face-swap", resource: "video" },
 };
 
 function pickModel(model: string | undefined, fallback: string) {
@@ -364,18 +574,35 @@ Deno.serve(async (req: Request) => {
   const segments = path.split("/").filter(Boolean);
 
   try {
+    // JSON bodies are small; only multipart uploads may be large.
+    const isMultipart = (req.headers.get("content-type") || "").includes("multipart/form-data");
+    const contentLength = Number(req.headers.get("content-length") || "0");
+    if (!isMultipart && contentLength > 1024 * 1024) return json({ error: "Request too large" }, 413);
+
+    // Paid generations (Muapi / OpenAI): require a user and apply the daily cap.
+    const COST_ROUTES = ["images", "videos", "music", "audio", "ai", "storyboard", "upload"];
+    if (req.method === "POST" && COST_ROUTES.includes(segments[0]) &&
+        !(segments[0] === "storyboard" && segments[1] !== "generate")) {
+      const callerId = await getUserIdFromRequest(req);
+      if (!callerId) return json({ error: "Auth required" }, 401);
+      await enforceDailyQuota(callerId);
+    }
+
     // ========================================================================
     // WEBHOOKS (no auth required, verified by shared secret)
     // ========================================================================
     if (segments[0] === "webhooks" && segments[1] === "muapi") {
       if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
-      const provided = req.headers.get("x-muapi-webhook-secret");
-      if (WEBHOOK_SHARED_SECRET && provided !== WEBHOOK_SHARED_SECRET) {
+      const provided =
+        req.headers.get("x-muapi-webhook-secret") || url.searchParams.get("secret");
+      // Without a configured secret anyone could mark jobs complete with
+      // arbitrary URLs, so the webhook is disabled until one is set.
+      if (!WEBHOOK_SHARED_SECRET || !provided || !safeEqual(provided, WEBHOOK_SHARED_SECRET)) {
         return json({ error: "Invalid webhook secret" }, 401);
       }
       const payload = await req.json();
-      const requestId = payload.id;
-      const status = payload.status;
+      const requestId = payload.request_id || payload.id || payload.data?.request_id;
+      const status = payload.status || payload.data?.status;
 
       if (requestId) {
         const { data: job } = await supabase
@@ -392,6 +619,7 @@ Deno.serve(async (req: Request) => {
             await persistOutputs(job, result, resourceType);
             await finalizeJob(job.id, "completed", result);
           } else if (status === "failed") {
+            await updateSourceRows(job, "failed");
             await finalizeJob(job.id, "failed", payload, payload.error);
           }
         }
@@ -399,31 +627,10 @@ Deno.serve(async (req: Request) => {
       return json({ received: true });
     }
 
-    // ========================================================================
-    // MUAPI ACCOUNT (proxy to muapi for balance / keys)
-    // ========================================================================
-    if (segments[0] === "account") {
-      if (req.method === "GET" && segments[1] === "balance") {
-        const result = await muapiGet("account/balance");
-        return json(result);
-      }
-      if (req.method === "POST" && segments[1] === "topup") {
-        const payload = await req.json();
-        const result = await muapiSubmit("account/topup", payload);
-        return json(result);
-      }
-    }
-
-    if (segments[0] === "keys" && req.method === "GET") {
-      return json(await muapiGet("keys"));
-    }
-    if (segments[0] === "keys" && req.method === "POST") {
-      const payload = await req.json();
-      return json(await muapiSubmit("keys", payload));
-    }
-    if (segments[0] === "keys" && req.method === "DELETE") {
-      return json(await muapiDelete(`keys/${segments[1]}`));
-    }
+    // Muapi account / key management is intentionally NOT proxied: the
+    // gateway only requires the public anon JWT, so those routes let anyone
+    // list, create or delete the Muapi API keys and top up the account.
+    // Manage them at https://muapi.ai instead.
 
     // ========================================================================
     // MUAPI MODEL CATALOG (live fetch)
@@ -448,18 +655,18 @@ Deno.serve(async (req: Request) => {
     // MUAPI FILE UPLOAD
     // ========================================================================
     if (segments[0] === "upload" && req.method === "POST") {
+      if (!(await getUserIdFromRequest(req))) return json({ error: "Auth required" }, 401);
       const ct = req.headers.get("content-type") || "";
       if (ct.includes("multipart/form-data")) {
         const fd = await req.formData();
         const file = fd.get("file") as File;
         if (!file) return json({ error: "file required" }, 400);
+        if (file.size > MAX_UPLOAD_BYTES) return json({ error: "File too large" }, 413);
         return json(await muapiUpload(file));
       }
-      const body = await req.json();
-      if (body.url) {
-        return json(await muapiUploadFromUrl(body.url));
-      }
-      return json({ error: "Provide multipart file or { url }" }, 400);
+      // Upload-by-URL was removed: fetching arbitrary URLs server-side let
+      // callers read internal endpoints (SSRF).
+      return json({ error: "Provide a multipart file" }, 400);
     }
 
     // ========================================================================
@@ -476,7 +683,7 @@ Deno.serve(async (req: Request) => {
       const requestId = submit.request_id || submit.data.request_id;
       const job = await recordJob({
         tenantId,
-        userId: user_id,
+        userId: await getUserIdFromRequest(req),
         type: "text-to-image",
         model,
         requestId,
@@ -500,7 +707,7 @@ Deno.serve(async (req: Request) => {
       const requestId = submit.request_id || submit.data.request_id;
       const job = await recordJob({
         tenantId,
-        userId: user_id,
+        userId: await getUserIdFromRequest(req),
         type: "image-edit",
         model,
         requestId,
@@ -522,7 +729,7 @@ Deno.serve(async (req: Request) => {
       if (!requestId) return json({ error: "Muapi submit failed", detail: submit }, 502);
       const job = await recordJob({
         tenantId,
-        userId: user_id,
+        userId: await getUserIdFromRequest(req),
         type: "text-to-video",
         model,
         requestId,
@@ -544,7 +751,7 @@ Deno.serve(async (req: Request) => {
       if (!requestId) return json({ error: "Muapi submit failed", detail: submit }, 502);
       const job = await recordJob({
         tenantId,
-        userId: user_id,
+        userId: await getUserIdFromRequest(req),
         type: "image-to-video",
         model,
         requestId,
@@ -561,13 +768,13 @@ Deno.serve(async (req: Request) => {
       const tenantId = await getTenantFromRequest(req);
       if (!tenantId) return json({ error: "Auth required" }, 401);
       const { user_id, video_url, audio_url, model = "sync-lipsync", ...rest } = await req.json();
-      const endpoint = model; // sync-lipsync | latent-sync | creatify-lipsync | veed-lipsync
+      const endpoint = model; // sync-lipsync | latentsync-video | creatify-lipsync | veed-lipsync
       const submit = await muapiSubmit(endpoint, { video_url, audio_url, ...rest });
       const requestId = submit.request_id || submit.data?.request_id;
       if (!requestId) return json({ error: "Muapi submit failed", detail: submit }, 502);
       const job = await recordJob({
         tenantId,
-        userId: user_id,
+        userId: await getUserIdFromRequest(req),
         type: "lip-sync",
         model,
         requestId,
@@ -597,7 +804,7 @@ Deno.serve(async (req: Request) => {
       if (!requestId) return json({ error: "Muapi submit failed", detail: submit }, 502);
       const job = await recordJob({
         tenantId,
-        userId: user_id,
+        userId: await getUserIdFromRequest(req),
         type: "video-effects",
         model: "generate_wan_ai_effects",
         requestId,
@@ -619,7 +826,7 @@ Deno.serve(async (req: Request) => {
       if (!requestId) return json({ error: "Muapi submit failed", detail: submit }, 502);
       const job = await recordJob({
         tenantId,
-        userId: user_id,
+        userId: await getUserIdFromRequest(req),
         type: "upscale",
         model: model || "image-upscale",
         requestId,
@@ -641,7 +848,7 @@ Deno.serve(async (req: Request) => {
       if (!requestId) return json({ error: "Muapi submit failed", detail: submit }, 502);
       const job = await recordJob({
         tenantId,
-        userId: user_id,
+        userId: await getUserIdFromRequest(req),
         type: "background-remover",
         model: model || "background-remover",
         requestId,
@@ -667,7 +874,7 @@ Deno.serve(async (req: Request) => {
       if (!requestId) return json({ error: "Muapi submit failed", detail: submit }, 502);
       const job = await recordJob({
         tenantId,
-        userId: user_id,
+        userId: await getUserIdFromRequest(req),
         type: "face-swap",
         model: model || "face-swap",
         requestId,
@@ -692,7 +899,7 @@ Deno.serve(async (req: Request) => {
       if (!requestId) return json({ error: "Muapi submit failed", detail: submit }, 502);
       const job = await recordJob({
         tenantId,
-        userId: user_id,
+        userId: await getUserIdFromRequest(req),
         type: jobType,
         model,
         requestId,
@@ -714,7 +921,7 @@ Deno.serve(async (req: Request) => {
       if (!requestId) return json({ error: "Muapi submit failed", detail: submit }, 502);
       const job = await recordJob({
         tenantId,
-        userId: user_id,
+        userId: await getUserIdFromRequest(req),
         type: "audio-t2a",
         model,
         requestId,
@@ -733,7 +940,7 @@ Deno.serve(async (req: Request) => {
       if (!requestId) return json({ error: "Muapi submit failed", detail: submit }, 502);
       const job = await recordJob({
         tenantId,
-        userId: user_id,
+        userId: await getUserIdFromRequest(req),
         type: "audio-v2v",
         model,
         requestId,
@@ -752,7 +959,12 @@ Deno.serve(async (req: Request) => {
       const { user_id, name, brief } = await req.json();
       const { data, error } = await supabase
         .from("storyboard_projects")
-        .insert({ tenant_id: tenantId, user_id, name, brief })
+        .insert({
+          tenant_id: tenantId,
+          user_id: await getUserIdFromRequest(req),
+          name: capText(name, 200),
+          brief: capText(brief),
+        })
         .select()
         .single();
       if (error) throw error;
@@ -775,9 +987,19 @@ Deno.serve(async (req: Request) => {
       const tenantId = await getTenantFromRequest(req);
       if (!tenantId) return json({ error: "Auth required" }, 401);
       const body = await req.json();
+      if (!(await ownsStoryboardProject(body.project_id, tenantId))) {
+        return json({ error: "Project not found" }, 404);
+      }
       const { data, error } = await supabase
         .from("storyboard_characters")
-        .insert({ ...body, tenant_id: tenantId })
+        .insert({
+          tenant_id: tenantId,
+          project_id: body.project_id,
+          name: capText(body.name, 200),
+          static_features: capText(body.static_features),
+          dynamic_features: capText(body.dynamic_features),
+          reference_image_url: capText(body.reference_image_url, 2000) || null,
+        })
         .select()
         .single();
       if (error) throw error;
@@ -788,9 +1010,19 @@ Deno.serve(async (req: Request) => {
       const tenantId = await getTenantFromRequest(req);
       if (!tenantId) return json({ error: "Auth required" }, 401);
       const body = await req.json();
+      if (!(await ownsStoryboardProject(body.project_id, tenantId))) {
+        return json({ error: "Project not found" }, 404);
+      }
       const { data, error } = await supabase
         .from("storyboard_episodes")
-        .insert({ ...body, tenant_id: tenantId })
+        .insert({
+          tenant_id: tenantId,
+          project_id: body.project_id,
+          episode_number: Number(body.episode_number) || 1,
+          title: capText(body.title, 300) || null,
+          setting: capText(body.setting) || null,
+          mood: capText(body.mood, 200) || null,
+        })
         .select()
         .single();
       if (error) throw error;
@@ -806,13 +1038,16 @@ Deno.serve(async (req: Request) => {
         .from("storyboard_episodes")
         .select("*")
         .eq("id", episode_id)
-        .single();
+        .eq("tenant_id", tenantId)
+        .maybeSingle();
+      if (!ep) return json({ error: "Episode not found" }, 404);
 
       let mergedPrompt = prompt;
       if (character_ids?.length) {
         const { data: chars } = await supabase
           .from("storyboard_characters")
           .select("*")
+          .eq("tenant_id", tenantId)
           .in("id", character_ids);
         const desc = (chars || []).map((c: any) => `${c.name}: ${c.static_features || ""} ${c.dynamic_features || ""}`).join("; ");
         mergedPrompt = `${prompt}. Characters: ${desc}. Setting: ${ep?.setting || ""}.`;
@@ -823,7 +1058,7 @@ Deno.serve(async (req: Request) => {
       if (!requestId) return json({ error: "Muapi submit failed", detail: submit }, 502);
       const job = await recordJob({
         tenantId,
-        userId: null,
+        userId: await getUserIdFromRequest(req),
         type: "storyboard-asset",
         model,
         requestId,
@@ -858,7 +1093,13 @@ Deno.serve(async (req: Request) => {
           .select("*")
           .eq("id", id)
           .single();
-        if (!job) return json({ error: "Job not found" }, 404);
+        if (!job || !tenantId || job.tenant_id !== tenantId) {
+          return json({ error: "Job not found" }, 404);
+        }
+        if (job.status === "completed" || job.status === "failed") {
+          return json({ status: job.status, outputs: extractOutputUrls(job.output), error: job.error });
+        }
+        if (!job.request_id) return json({ status: job.status });
         const result = await muapiPoll(job.request_id);
         const status = result.status || result.data?.status;
         if (status === "completed") {
@@ -870,6 +1111,7 @@ Deno.serve(async (req: Request) => {
           return json({ status: "completed", outputs, resource });
         }
         if (status === "failed") {
+          await updateSourceRows(job, "failed");
           await finalizeJob(job.id, "failed", result, result.error || result.data?.error);
           return json({ status: "failed", error: result.error });
         }
@@ -959,7 +1201,11 @@ Deno.serve(async (req: Request) => {
     if (segments[0] === "ai" && segments[1] === "script" && req.method === "POST") {
       const tenantId = await getTenantFromRequest(req);
       if (!tenantId) return json({ error: "Auth required" }, 401);
-      const { user_id, prompt, model = "gpt-4o-mini", tone = "professional", max_words = 120 } = await req.json();
+      const raw = await req.json();
+      const prompt = capText(raw.prompt);
+      const model = pickTextModel(raw.model);
+      const tone = capText(raw.tone, 40) || "professional";
+      const max_words = Math.min(Math.max(Number(raw.max_words) || 120, 10), 600);
       const sysPrompt = `You are a top-tier sales copywriter. Write a ${tone} video script under ${max_words} words. Output only the script.`;
       const resp = await openaiResponses(
         [
@@ -971,7 +1217,7 @@ Deno.serve(async (req: Request) => {
       const text = await openaiExtractText(resp);
       const { data, error } = await supabase
         .from("scripts")
-        .insert({ tenant_id: tenantId, user_id, prompt, output: text, model, kind: "script" })
+        .insert({ tenant_id: tenantId, user_id: await getUserIdFromRequest(req), prompt, output: text, model, kind: "script" })
         .select()
         .single();
       if (error) throw error;
@@ -981,7 +1227,10 @@ Deno.serve(async (req: Request) => {
     if (segments[0] === "ai" && segments[1] === "ideas" && req.method === "POST") {
       const tenantId = await getTenantFromRequest(req);
       if (!tenantId) return json({ error: "Auth required" }, 401);
-      const { user_id, prompt, model = "gpt-4o-mini", count = 5 } = await req.json();
+      const raw = await req.json();
+      const prompt = capText(raw.prompt);
+      const model = pickTextModel(raw.model);
+      const count = Math.min(Math.max(Number(raw.count) || 5, 1), 10);
       const resp = await openaiResponses(
         `Generate ${count} short, punchy personalized video ideas based on: ${prompt}. Return as a JSON array of strings.`,
         { model }
@@ -996,7 +1245,7 @@ Deno.serve(async (req: Request) => {
       }
       const { data, error } = await supabase
         .from("scripts")
-        .insert({ tenant_id: tenantId, user_id, prompt, output: text, model, kind: "ideas" })
+        .insert({ tenant_id: tenantId, user_id: await getUserIdFromRequest(req), prompt, output: text, model, kind: "ideas" })
         .select()
         .single();
       if (error) throw error;
@@ -1006,7 +1255,10 @@ Deno.serve(async (req: Request) => {
     if (segments[0] === "ai" && segments[1] === "caption" && req.method === "POST") {
       const tenantId = await getTenantFromRequest(req);
       if (!tenantId) return json({ error: "Auth required" }, 401);
-      const { user_id, prompt, platform = "linkedin", model = "gpt-4o-mini" } = await req.json();
+      const raw = await req.json();
+      const prompt = capText(raw.prompt);
+      const platform = capText(raw.platform, 40) || "linkedin";
+      const model = pickTextModel(raw.model);
       const resp = await openaiResponses(
         `Write a short ${platform} caption with hashtags for this video concept: ${prompt}`,
         { model }
@@ -1018,7 +1270,9 @@ Deno.serve(async (req: Request) => {
     if (segments[0] === "ai" && segments[1] === "improve" && req.method === "POST") {
       const tenantId = await getTenantFromRequest(req);
       if (!tenantId) return json({ error: "Auth required" }, 401);
-      const { user_id, text, model = "gpt-4o-mini" } = await req.json();
+      const raw = await req.json();
+      const text = capText(raw.text);
+      const model = pickTextModel(raw.model);
       const resp = await openaiResponses(
         `Improve the following video script for clarity, tone, and conversion. Return only the improved script.\n\n${text}`,
         { model }
@@ -1026,7 +1280,7 @@ Deno.serve(async (req: Request) => {
       const improved = await openaiExtractText(resp);
       const { data, error } = await supabase
         .from("scripts")
-        .insert({ tenant_id: tenantId, user_id, prompt: text, output: improved, model, kind: "improved" })
+        .insert({ tenant_id: tenantId, user_id: await getUserIdFromRequest(req), prompt: text, output: improved, model, kind: "improved" })
         .select()
         .single();
       if (error) throw error;
@@ -1039,10 +1293,15 @@ Deno.serve(async (req: Request) => {
     if (segments[0] === "storage" && segments[1] === "upload" && req.method === "POST") {
       const tenantId = await getTenantFromRequest(req);
       if (!tenantId) return json({ error: "Auth required" }, 401);
+      const uploaderId = await getUserIdFromRequest(req);
       const fd = await req.formData();
       const file = fd.get("file") as File;
-      const bucket = (fd.get("bucket") as string) || "uploads";
-      const path = `${tenantId}/${crypto.randomUUID()}-${file.name}`;
+      if (!file || !uploaderId) return json({ error: "file required" }, 400);
+      if (file.size > MAX_UPLOAD_BYTES) return json({ error: "File too large" }, 413);
+      // Shared project: only Videco's bucket, only the caller's folder.
+      const bucket = MEDIA_BUCKET;
+      const safeName = String(file.name || "upload").replace(/[^\w.-]+/g, "_").slice(0, 120);
+      const path = `${uploaderId}/${crypto.randomUUID()}-${safeName}`;
       const { error } = await supabase.storage.from(bucket).upload(path, file, {
         contentType: file.type,
         upsert: false,
@@ -1055,7 +1314,9 @@ Deno.serve(async (req: Request) => {
     if (segments[0] === "storage" && segments[1] === "signed-url" && req.method === "POST") {
       const tenantId = await getTenantFromRequest(req);
       if (!tenantId) return json({ error: "Auth required" }, 401);
-      const { bucket, path, expiresIn = 3600 } = await req.json();
+      const { bucket = MEDIA_BUCKET, path, expiresIn = 3600 } = await req.json();
+      // Shared project: never sign URLs for other apps' buckets.
+      if (bucket !== MEDIA_BUCKET) return json({ error: "Bucket not allowed" }, 403);
       const { data, error } = await supabase.storage
         .from(bucket)
         .createSignedUrl(path, expiresIn);
@@ -1067,12 +1328,23 @@ Deno.serve(async (req: Request) => {
     // LEADS / SUBMISSIONS / FEEDBACK
     // ========================================================================
     if (segments[0] === "leads" && req.method === "POST") {
+      // Public (video viewers are anonymous): attribute to the video owner.
       const body = await req.json();
-      const tenantId = body.tenant_id || (await getTenantFromRequest(req));
+      const owner = await videoOwner(body.video_id);
+      if (!owner) return json({ error: "Unknown video" }, 404);
       const { data, error } = await supabase
         .from("leads")
-        .insert({ ...body, tenant_id: tenantId })
-        .select()
+        .insert({
+          video_id: owner.id,
+          user_id: owner.user_id,
+          tenant_id: owner.tenant_id,
+          name: str(body.name, 200),
+          email: str(body.email, 320),
+          phone: str(body.phone, 50),
+          message: str(body.message, 5000),
+          data: limitJson(body.data),
+        })
+        .select("id")
         .single();
       if (error) throw error;
       return json(data, 201);
@@ -1091,145 +1363,205 @@ Deno.serve(async (req: Request) => {
     }
 
     if (segments[0] === "submissions" && req.method === "POST") {
-      const body = await req.json();
-      const tenantId = body.tenant_id || (await getTenantFromRequest(req));
+      // Public player form. The table stores the answers as `payload`
+      // (the old code inserted the form fields as columns, which failed).
+      const { video_id, ...fields } = await req.json();
+      const owner = await videoOwner(video_id);
+      if (!owner) return json({ error: "Unknown video" }, 404);
+      delete (fields as Record<string, unknown>).user_id;
+      delete (fields as Record<string, unknown>).tenant_id;
       const { data, error } = await supabase
         .from("submissions")
-        .insert({ ...body, tenant_id: tenantId })
-        .select()
+        .insert({ video_id: owner.id, tenant_id: owner.tenant_id, payload: limitJson(fields) })
+        .select("id")
         .single();
       if (error) throw error;
       return json(data, 201);
     }
 
     if (segments[0] === "feedback" && req.method === "POST") {
+      // Public player question answers.
       const body = await req.json();
-      const tenantId = body.tenant_id || (await getTenantFromRequest(req));
+      const owner = await videoOwner(body.video_id);
+      if (!owner) return json({ error: "Unknown video" }, 404);
       const { data, error } = await supabase
         .from("feedback")
-        .insert({ ...body, tenant_id: tenantId })
-        .select()
+        .insert({
+          video_id: owner.id,
+          user_id: owner.user_id,
+          tenant_id: owner.tenant_id,
+          question: str(body.question, 1000),
+          answer: str(body.answer, 5000),
+          session_id: str(body.session_id, 200),
+        })
+        .select("id")
         .single();
       if (error) throw error;
       return json(data, 201);
     }
 
-    if (segments[0] === "videos" && segments[1] === "preview" && req.method === "POST") {
+    // ========================================================================
+    // PERSONALIZED VIDEO FLOWS (Muapi + OpenAI)
+    //   preview    : spoken greeting preview in the chosen OpenAI voice
+    //                (videos.ai_preview); saves the voice on the profile
+    //   process    : per-lead campaign video: OpenAI speaks the greeting +
+    //                name, Muapi lip-syncs the user's recording to it
+    //   clone      : lip-sync the recording to a script
+    //   onboarding : text-to-video welcome clip
+    // All return { data: { job_id, request_id?, mode, status } }.
+    // ========================================================================
+    if (
+      segments[0] === "videos" &&
+      ["preview", "clone", "process", "onboarding"].includes(segments[1]) &&
+      req.method === "POST"
+    ) {
       const tenantId = await getTenantFromRequest(req);
       if (!tenantId) return json({ error: "Auth required" }, 401);
+      const userId = (await getUserIdFromRequest(req)) || null;
       const body = await req.json();
-      const { data, error } = await supabase
-        .from("jobs")
-        .insert({
-          tenant_id: tenantId,
-          user_id: body.user_id || null,
+      const kind = segments[1];
+      const aiVideoId = body.ai_video_id && body.ai_video_id !== "test_id" ? body.ai_video_id : null;
+      // video_id / ai_video_id are public (share links, sequential ids):
+      // only the owner may attach a job to them.
+      if (body.video_id && !(await ownsRow("videos", body.video_id, userId))) {
+        return json({ error: "Video not found" }, 404);
+      }
+      if (aiVideoId && !(await ownsRow("ai_videos", aiVideoId, userId))) {
+        return json({ error: "Campaign video not found" }, 404);
+      }
+
+      // ---- preview: greeting in the chosen voice --------------------------
+      if (kind === "preview") {
+        const script = capText([body.greeting, body.text].filter(Boolean).join(" "));
+        if (!script) return json({ error: "greeting or text required" }, 400);
+        const voice = OPENAI_VOICES.includes(body.voice_id)
+          ? body.voice_id
+          : (await getUserVoice(userId)) || "alloy";
+        const previewUrl = await synthesizeVoiceToMuapi(script, voice);
+        // The UI moves on once profiles.ai_voice_id is set.
+        await supabase.from("profiles").upsert({ id: userId, ai_voice_id: voice }, { onConflict: "id" });
+
+        if (body.video_id) {
+          await supabase
+            .from("videos")
+            .update({
+              ai_preview: previewUrl,
+              training_audio: capText(body.audio || body.audio_url, 2000) || null,
+              language: capText(body.language, 40) || null,
+            })
+            .eq("id", body.video_id)
+            .eq("user_id", userId);
+        }
+        const job = await recordJob({
+          tenantId,
+          userId,
           type: "ai-preview",
-          model: body.model || "gpt-4o-mini",
-          input: body,
-          status: "processing",
-        })
-        .select()
-        .single();
-      if (error) throw error;
-      return json({ job_id: data.id }, 201);
-    }
+          model: "openai-tts",
+          requestId: `preview:${crypto.randomUUID()}`,
+          input: { video_id: body.video_id || null, voice },
+          resourceType: "audio",
+        });
+        await finalizeJob(job.id, "completed", { outputs: [previewUrl], voice });
+        return json({ data: { job_id: job.id, mode: "openai-tts", status: "completed", url: previewUrl } }, 201);
+      }
 
-    if (segments[0] === "videos" && segments[1] === "clone" && req.method === "POST") {
-      const tenantId = await getTenantFromRequest(req);
-      if (!tenantId) return json({ error: "Auth required" }, 401);
-      const body = await req.json();
-      const { data, error } = await supabase
-        .from("jobs")
-        .insert({
-          tenant_id: tenantId,
-          user_id: body.user_id || null,
-          type: "ai-clone",
-          model: body.model || "sync-lipsync",
-          input: body,
-          status: "processing",
-        })
-        .select()
-        .single();
-      if (error) throw error;
-      return json({ job_id: data.id }, 201);
-    }
+      // ---- clone / onboarding: Muapi jobs --------------------------------
+      let type: JobType;
+      let model: string;
+      let payload: Record<string, unknown>;
 
-    if (segments[0] === "videos" && segments[1] === "process" && req.method === "POST") {
-      const tenantId = await getTenantFromRequest(req);
-      if (!tenantId) return json({ error: "Auth required" }, 401);
-      const body = await req.json();
-      const { data, error } = await supabase
-        .from("jobs")
-        .insert({
-          tenant_id: tenantId,
-          user_id: body.user_id || null,
-          type: "ai-process",
-          model: body.model || "generate_wan_ai_effects",
-          input: body,
-          status: "processing",
-        })
-        .select()
-        .single();
-      if (error) throw error;
-      return json({ job_id: data.id }, 201);
-    }
+      if (kind === "onboarding") {
+        type = "ai-onboarding";
+        model = pickModel(body.model, T2V_MODEL);
+        const prompt = body.prompt || body.text;
+        if (!prompt) return json({ error: "prompt required" }, 400);
+        payload = { prompt: capText(prompt) };
+      } else {
+        type = kind === "process" ? "ai-process" : "ai-clone";
+        model = MODELS[body.model]?.type === "lip-sync" ? body.model : LIPSYNC_MODEL;
 
-    if (segments[0] === "videos" && segments[1] === "onboarding" && req.method === "POST") {
-      const tenantId = await getTenantFromRequest(req);
-      if (!tenantId) return json({ error: "Auth required" }, 401);
-      const body = await req.json();
-      const { data, error } = await supabase
-        .from("jobs")
-        .insert({
-          tenant_id: tenantId,
-          user_id: body.user_id || null,
-          type: "ai-onboarding",
-          model: body.model || "veo3-fast-text-to-video",
-          input: body,
-          status: "processing",
-        })
-        .select()
-        .single();
-      if (error) throw error;
-      return json({ job_id: data.id }, 201);
+        let videoUrl: string | undefined = body.video_url || body.og_video_url;
+        if (!videoUrl && body.video_id) {
+          const { data: v } = await supabase
+            .from("videos")
+            .select("url, final_url")
+            .eq("id", body.video_id)
+            .eq("user_id", userId)
+            .maybeSingle();
+          videoUrl = (v as any)?.url || (v as any)?.final_url;
+        }
+        if (!videoUrl) return json({ error: "video_url (or video_id with a url) required" }, 400);
+
+        let audioUrl: string | undefined = body.audio_url;
+        if (!audioUrl) {
+          // Campaign: "<greeting> <first name>"; clone: the full script.
+          const script = capText(kind === "process"
+            ? [body.greeting, body.text].filter(Boolean).join(" ")
+            : body.text);
+          if (!script) return json({ error: "text or audio_url required" }, 400);
+          audioUrl = await speakAsUser(script, { userId, voice: body.voice_id });
+        }
+        payload = { video_url: videoUrl, audio_url: audioUrl };
+      }
+
+      const submit = await muapiSubmit(model, payload);
+      const requestId = requestIdOf(submit);
+      if (!requestId) return json({ error: "Muapi submit failed", detail: submit }, 502);
+
+      const job = await recordJob({
+        tenantId,
+        userId,
+        type,
+        model,
+        requestId,
+        input: { ...payload, video_id: body.video_id || null, ai_video_id: aiVideoId },
+        resourceType: "video",
+      });
+
+      if (body.video_id) {
+        // ai_preview holds the voice preview URL; the job row carries the
+        // Muapi request id.
+        await supabase.from("videos").update({ media_status: "in_progress" }).eq("id", body.video_id).eq("user_id", userId);
+      }
+      if (aiVideoId) {
+        await supabase.from("ai_videos").update({ status: "in_progress", ai_preview: requestId }).eq("id", aiVideoId).eq("user_id", userId);
+      }
+
+      return json({ data: { job_id: job.id, request_id: requestId, mode: "muapi", status: "processing" } }, 201);
     }
 
     // ========================================================================
     // AUTH
     // ========================================================================
-    if (segments[0] === "auth" && segments[1] === "signup" && req.method === "POST") {
-      const { email, password, full_name, tenant_id } = await req.json();
-      const { data, error } = await supabase.auth.admin.createUser({
-        email,
-        password,
-        email_confirm: true,
-        user_metadata: { full_name, tenant_id },
-      });
-      if (error) throw error;
-      if (tenant_id) {
-        await supabase.from("profiles").insert({
-          id: data.user.id,
-          tenant_id,
-          email,
-          full_name,
-        });
-      }
-      return json({ user: data.user });
-    }
+    // (auth/signup removed: it let anyone create confirmed users in the
+    // shared auth project with any tenant id. Users sign up through
+    // Supabase Auth on the client.)
 
     if (segments[0] === "auth" && segments[1] === "invite" && req.method === "POST") {
-      const { email, full_name, tenant_id, redirectTo } = await req.json();
+      const tenantId = await getTenantFromRequest(req);
+      const inviterId = await getUserIdFromRequest(req);
+      if (!tenantId || !inviterId) return json({ error: "Auth required" }, 401);
+      const { email, full_name, workspace_id } = await req.json();
+      if (!email || typeof email !== "string") return json({ error: "email required" }, 400);
+      const siteUrl = Deno.env.get("SITE_URL") || "https://app.videco.io";
       const { data, error } = await supabase.auth.admin.inviteUserByEmail(email, {
-        data: { full_name, tenant_id },
-        redirectTo: redirectTo || "https://app.videco.io/auth/login",
+        data: { full_name: str(full_name, 200), invited_by: inviterId, workspace_id: str(workspace_id, 64) },
+        redirectTo: `${siteUrl}/auth/login`,
       });
       if (error) throw error;
-      return json({ user: data.user });
+      // Tenant membership is server-controlled (app_metadata), never user_metadata.
+      if (data.user?.id) {
+        await supabase.auth.admin.updateUserById(data.user.id, {
+          app_metadata: { ...(data.user.app_metadata || {}), tenant_id: tenantId },
+        });
+      }
+      return json({ user: { id: data.user?.id, email: data.user?.email } });
     }
 
     return json({ error: "Not found", path }, 404);
   } catch (err) {
+    if (err instanceof HttpError) return json({ error: err.message }, err.status);
     console.error("Edge Function error:", err);
-    return json({ error: (err as Error).message }, 500);
+    return json({ error: "Internal error" }, 500);
   }
 });

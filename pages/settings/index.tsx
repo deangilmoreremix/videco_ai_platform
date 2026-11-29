@@ -56,15 +56,17 @@ const SettingsContent: React.FC = () => {
     const toast = useToast();
     const [, setTeamMembers] = useState<
         Array<{
-            id: string;
+            id?: string;
             name?: string;
             role?: string;
             shared_account?: string;
+            shared_account_user?: boolean;
         }>
     >();
     const [, setDeleted] = useState(false);
     const { getTeamUserIds, getData } = useFetchTeamData();
     const { getPlan } = useUserPlan();
+
     const [, setVideos] = React.useState<number>(0);
     const [, setVideoSize] = React.useState<number>(0);
     const [show, setShow] = React.useState(false);

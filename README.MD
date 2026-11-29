@@ -62,9 +62,7 @@ yarn start
 - **Frontend**: Next.js, React, Chakra UI
 - **Backend**: Next.js API Routes (served via Netlify), Supabase (Auth, DB, Realtime, Edge Functions, Storage)
 - **AI Services (2026)**: Muapi.ai (image/video/lipsync), OpenAI (Responses, Realtime, LLM scripting & TTS)
-- **Legacy (transitional)**: Sync.so, Cloudinary, Speechify, Inngest
-- **Hosting**: Netlify (replacing Vercel)
-- **Payment**: Stripe
+- **Hosting**: Netlify
 - **Analytics**: PostHog, Usetiful
 - **State Management**: Zustand
 - **Internationalization**: next-i18next
@@ -127,31 +125,43 @@ GitHub Actions makes it easy to automate all your software workflows, now with w
 [Go To Documentation](https://docs.github.com/en/actions)
 
 
+## 🧩 How this fork is built
 
+Upstream Videco ran on Vercel with Inngest, Speechify, Sync.so, Cloudinary and
+Stripe. This fork uses only **Supabase + Muapi + OpenAI** (hosted on Netlify):
 
-## 🤝 Contributing
+| Feature | Where it lives |
+|---|---|
+| Voice preview | `api` Edge Function `videos/preview`: greeting in an OpenAI TTS voice |
+| Personalized campaign videos | `videos/process`: OpenAI speaks "greeting + first name", Muapi `sync-lipsync` lip-syncs your recording |
+| AI clone (lip-sync) | `videos/clone`: OpenAI voice + Muapi lip-sync |
+| Job status | `jobs?id=&action=poll`, driven by `pollUntilDone` in `src/services` |
+| Public player | Supabase RPCs `videco_public_video`, `videco_public_ai_video`, `videco_track_event` |
 
-## 🚀 2026 Tech Stack Migration (In Progress)
+Not available on this stack: cloned voices, website-scroll backgrounds and
+online payments (the pricing page records the chosen plan).
 
-The platform is being rebuilt on:
-- **Supabase** Edge Functions + Storage + Auth
-- **Muapi.ai** for all image/video generation, lipsync, and effects (replacing Sync.so + Cloudinary heavy usage)
-- **Netlify** for hosting + serverless functions
-- **OpenAI** Responses + Realtime APIs + LLM for personalized scripting and voice
+The browser calls everything through `src/services` (`callMuapi`), which targets
+`<SUPABASE_URL>/functions/v1/api/...`.
 
-**Key changes for developers:**
-- New integration modules: `src/lib/muapi.ts`, `src/lib/openai.ts`, `src/lib/storage.ts`
-- Supabase Edge Function: `supabase/functions/ai-orchestrator`
-- Netlify config: `netlify.toml` + `netlify/functions/`
-- Feature flag: `NEXT_PUBLIC_USE_MUAPI_AI=true` enables new AI paths (legacy paths remain for rollback)
-- See detailed plan: `.kilo/plans/1779745006493-.md`
+## 🚀 Setup and deployment
 
-Run with the new stack:
-```bash
-netlify dev
-# or
-yarn dev   # still works (hybrid during migration)
-```
+1. **Environment.** Copy `env.example` to `.env.local` and fill it in. Set the same
+   values in Netlify. Edge Function keys go in Supabase secrets, as listed at the
+   bottom of `env.example`.
+2. **Database.** Apply `supabase/migrations/20261116_videco_pipeline_columns.sql`
+   and `20261117_videco_public_player.sql`. The second adds the public-player
+   RPCs that anonymous viewers need. Videco shares its Supabase project with other apps. Apply only
+   Videco's migration files, one at a time, through the SQL editor or
+   `apply_migration`. **Do not run `supabase db push`** against a shared project.
+   Never add triggers on `auth.users`; Videco creates tenants per user, on demand.
+3. **Edge Functions.** Deploy `api`, plus the retired stubs that replace the
+   old, unsafe functions:
+   ```bash
+   supabase functions deploy api videos jobs images leads auth ai-orchestrator --project-ref <ref>
+   ```
+4. **Run locally** with `yarn dev` and test with `yarn test`; `yarn build` must pass
+   before Netlify will deploy.
 
 ## 🤝 Contributing
 

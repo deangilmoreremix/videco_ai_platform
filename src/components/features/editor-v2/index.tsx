@@ -9,7 +9,7 @@ import {
     useToast,
 } from "@chakra-ui/react";
 import { useRouter } from "next/router";
-import { supabase } from "src/services";
+import { supabase, pollUntilDone, firstOutputUrl } from "src/services";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "@supabase/auth-helpers-react";
 import { v4 as uuidv4 } from "uuid";
@@ -27,7 +27,6 @@ import { PageAiVideos } from "./page-aivideos";
 import { blobUrlToBlob } from "src/utils/video";
 import { useWorkspaces } from "src/store/workspace";
 import { PageInsights } from "./page-insights";
-import { pollUntilComplete } from "src/services/api/pollMuapi";
 
 export const Editor: React.FC = () => {
     const router = useRouter();
@@ -94,7 +93,7 @@ export const Editor: React.FC = () => {
                 "url, name, elements, type, media_status, embed_code, campaign_name, password_protection, meta_data, endCTAlink, remove_logo, endCTAtitle, endCTAtext, brand, secondary_link, desc, primary_link, primary_text, secondary_text, platform, preview",
             )
             .match({ id: router.query.id })
-            .then((_res) => {
+            .then((res) => {
                 setVideoUrl(res.data?.[0].url);
                 setCampaignName(res.data?.[0].campaign_name);
                 setVideoType(res.data?.[0].type);
@@ -134,37 +133,42 @@ export const Editor: React.FC = () => {
             videoId &&
             (router.query.clone === "true" || router.query.aivideos)
         ) {
-            const requestId =
-                (video as Record<string, unknown>)?.ai_preview || meta?.preview; // ai_preview stores the Muapi request_id in new path
-
-            if (
-                requestId &&
-                typeof requestId === "string" &&
-                requestId.length < 100
-            ) {
-                let cancelled = false;
-                (async () => {
-                    try {
-                        const res = await pollUntilComplete(requestId, videoId);
-                        if (
-                            res.status === "completed" &&
-                            res.final_url &&
-                            !cancelled
-                        ) {
-                            setVideoUrl(res.final_url);
-                            setMediaStatus("completed");
-                            // Refresh video data
-                            getVideoByID();
-                        }
-                    } catch (e) {
-                        console.log("Muapi poll error (will retry)", e);
+            const signal = { cancelled: false };
+            (async () => {
+                try {
+                    // Latest Muapi job started for this video (AI clone).
+                    // videos.ai_preview holds the voice preview URL, so the
+                    // job is found through jobs.input.video_id instead.
+                    const { data: job } = await supabase
+                        .from("jobs")
+                        .select("id")
+                        .eq("input->>video_id", String(videoId))
+                        .order("created_at", { ascending: false })
+                        .limit(1)
+                        .maybeSingle();
+                    if (!job?.id) return;
+                    // Poll through the `api` Edge Function (the Muapi key is
+                    // server-only, so the browser can't call Muapi itself).
+                    const res = await pollUntilDone(job.id, { signal });
+                    const finalUrl = firstOutputUrl(res);
+                    if (
+                        res.status === "completed" &&
+                        finalUrl &&
+                        !signal.cancelled
+                    ) {
+                        setVideoUrl(finalUrl);
+                        setMediaStatus("completed");
+                        // Refresh video data
+                        getVideoByID();
                     }
-                })();
+                } catch (e) {
+                    console.log("Muapi poll error (will retry)", e);
+                }
+            })();
 
-                return () => {
-                    cancelled = true;
-                };
-            }
+            return () => {
+                signal.cancelled = true;
+            };
         }
     }, [mediaStatus, videoId, router.query.clone]);
 
@@ -193,7 +197,7 @@ export const Editor: React.FC = () => {
         type: "link" | "endcta" | "questions" | "form" | "calendar";
     }) => {
         setSettingsActive(!settingsActive);
-        let newElement: Record<string, unknown> = {
+        let newElement: any = {
             id: uuidv4(),
             name: "Button",
             type: type,
@@ -298,7 +302,10 @@ export const Editor: React.FC = () => {
         updateDb();
     }, [interactiveElements]);
 
-    const saveScreenRecordingToCloud = async (file: File, type = "webm") => {
+    const saveScreenRecordingToCloud = async (
+        file: string | File,
+        type = "webm",
+    ) => {
         setLoading(true);
         const blobFile = await blobUrlToBlob(file);
         // Upload to Supabase Storage (stack: Supabase only, no Cloudinary)
@@ -308,10 +315,15 @@ export const Editor: React.FC = () => {
         });
 
         try {
-            const { uploadFile } = await import("src/services");
-            void uploadFile(fileToUpload, "videos", user.id);
+            const { uploadToStorage } = await import("src/services");
+            const result = await uploadToStorage(
+                fileToUpload,
+                undefined,
+                user.id,
+            );
 
-            const publicUrl = "";
+            setLoading(false);
+            const publicUrl = result.url;
             if (router.query.id) {
                 const theVideoId = router.query.id
                     ? router.query.id.toString()

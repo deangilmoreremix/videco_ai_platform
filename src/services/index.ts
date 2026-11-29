@@ -28,26 +28,49 @@ const FN_BASE = process.env.NEXT_PUBLIC_SUPABASE_URL
     ? `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1`
     : "https://placeholder.supabase.co/functions/v1";
 
-export async function callMuapi<T = unknown>(
-    endpoint: string,
-    body: Record<string, unknown> = {},
-): Promise<T> {
+// All Muapi/OpenAI routes live in the single `api` Edge Function
+// (supabase/functions/api). Supabase routes /functions/v1/<name>/... to the
+// function called <name>, so every endpoint must be prefixed with `api/`.
+// Previously calls like "videos/clone" hit the CRUD-only `videos` function.
+const API_BASE = `${FN_BASE}/api`;
+
+type MaybeTenantUser =
+    | {
+          app_metadata?: Record<string, unknown>;
+          user_metadata?: Record<string, unknown>;
+      }
+    | null
+    | undefined;
+
+/**
+ * Resolve the tenant id for a user. Signup historically wrote tenant_id to
+ * user_metadata (auth.updateUser({ data })), while newer code expects it in
+ * app_metadata, so check both.
+ */
+export function getTenantId(user: MaybeTenantUser): string | undefined {
+    const id =
+        (user?.app_metadata?.tenant_id as string | undefined) ||
+        (user?.user_metadata?.tenant_id as string | undefined);
+    return id || undefined;
+}
+
+async function authHeaders(): Promise<Record<string, string>> {
     const {
         data: { session },
     } = await supabase.auth.getSession();
-    const tenantId = (session?.user?.app_metadata as Record<string, unknown>)
-        ?.tenant_id;
-    const res = await fetch(`${FN_BASE}/${endpoint}`, {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            ...(session?.access_token
-                ? { Authorization: `Bearer ${session.access_token}` }
-                : {}),
-            ...(tenantId ? { "x-tenant-id": tenantId } : {}),
-        },
-        body: JSON.stringify(body),
-    });
+    const tenantId = getTenantId(session?.user);
+    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
+    // Supabase's gateway rejects requests with no JWT, so anonymous video
+    // viewers (lead / form / feedback submissions) send the public anon key.
+    const token = session?.access_token || anonKey;
+    return {
+        ...(anonKey ? { apikey: anonKey } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(tenantId ? { "x-tenant-id": tenantId } : {}),
+    };
+}
+
+async function parseResponse<T>(res: Response): Promise<T> {
     if (!res.ok) {
         const err = await res.json().catch(() => ({ error: res.statusText }));
         throw new Error(err.error || res.statusText);
@@ -55,26 +78,27 @@ export async function callMuapi<T = unknown>(
     return res.json();
 }
 
-export async function callMuapiGet<T = unknown>(endpoint: string): Promise<T> {
-    const {
-        data: { session },
-    } = await supabase.auth.getSession();
-    const tenantId = (session?.user?.app_metadata as Record<string, unknown>)
-        ?.tenant_id;
-    const res = await fetch(`${FN_BASE}/${endpoint}`, {
-        method: "GET",
+export async function callMuapi<T = unknown>(
+    endpoint: string,
+    body: Record<string, unknown> = {},
+): Promise<T> {
+    const res = await fetch(`${API_BASE}/${endpoint}`, {
+        method: "POST",
         headers: {
-            ...(session?.access_token
-                ? { Authorization: `Bearer ${session.access_token}` }
-                : {}),
-            ...(tenantId ? { "x-tenant-id": tenantId } : {}),
+            "Content-Type": "application/json",
+            ...(await authHeaders()),
         },
+        body: JSON.stringify(body),
     });
-    if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: res.statusText }));
-        throw new Error(err.error || res.statusText);
-    }
-    return res.json();
+    return parseResponse<T>(res);
+}
+
+export async function callMuapiGet<T = unknown>(endpoint: string): Promise<T> {
+    const res = await fetch(`${API_BASE}/${endpoint}`, {
+        method: "GET",
+        headers: await authHeaders(),
+    });
+    return parseResponse<T>(res);
 }
 
 // ============================================================================
@@ -191,6 +215,46 @@ export const videoToAudio = (
 export const pollJob = (jobId: string) =>
     callMuapiGet(`jobs?id=${jobId}&action=poll`);
 
+export type JobPollResult = {
+    status?: string;
+    outputs?: Array<string | { url?: string }>;
+    error?: string;
+    [k: string]: unknown;
+};
+
+/**
+ * Poll a job until Muapi reports completed/failed. Each poll hits the `api`
+ * Edge Function, which persists outputs + updates the originating row on
+ * completion. The Muapi webhook does the same server-side; this is the
+ * client fallback for when the webhook is not reachable (e.g. local dev).
+ */
+export async function pollUntilDone(
+    jobId: string,
+    opts: {
+        intervalMs?: number;
+        maxAttempts?: number;
+        onUpdate?: (res: JobPollResult) => void;
+        signal?: { cancelled: boolean };
+    } = {},
+): Promise<JobPollResult> {
+    const { intervalMs = 5000, maxAttempts = 120, onUpdate, signal } = opts;
+    for (let i = 0; i < maxAttempts; i++) {
+        if (signal?.cancelled) return { status: "cancelled" };
+        const res = (await pollJob(jobId)) as JobPollResult;
+        onUpdate?.(res);
+        if (res?.status === "completed" || res?.status === "failed") {
+            return res;
+        }
+        await new Promise((r) => setTimeout(r, intervalMs));
+    }
+    throw new Error(`Timed out waiting for job ${jobId}`);
+}
+
+export const firstOutputUrl = (res: JobPollResult): string | undefined => {
+    const o = res?.outputs?.[0];
+    return typeof o === "string" ? o : o?.url;
+};
+
 export const listJobs = (type?: string) =>
     callMuapiGet(`jobs${type ? `?type=${encodeURIComponent(type)}` : ""}`);
 
@@ -210,41 +274,169 @@ export const listAudios = () => callMuapiGet("audios");
 export async function uploadFile(file: File): Promise<{ url: string }> {
     const fd = new FormData();
     fd.append("file", file);
-    const {
-        data: { session },
-    } = await supabase.auth.getSession();
-    const tenantId = (session?.user?.app_metadata as Record<string, unknown>)
-        ?.tenant_id;
-    const res = await fetch(`${FN_BASE}/upload`, {
+    const res = await fetch(`${API_BASE}/upload`, {
         method: "POST",
-        headers: {
-            ...(session?.access_token
-                ? { Authorization: `Bearer ${session.access_token}` }
-                : {}),
-            ...(tenantId ? { "x-tenant-id": tenantId } : {}),
-        },
+        headers: await authHeaders(),
         body: fd,
     });
-    if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: res.statusText }));
-        throw new Error(err.error || res.statusText);
+    return parseResponse<{ url: string }>(res);
+}
+
+// ============================================================================
+// PUBLIC VIDEO PLAYER (anonymous viewers)
+// Backed by SECURITY DEFINER RPCs (supabase/migrations/*_videco_public_player)
+// so viewers can watch one video without opening the tables to everyone.
+// ============================================================================
+export type PublicVideo = {
+    locked: boolean;
+    wrong_password?: boolean;
+    id?: string;
+    url?: string;
+    name?: string;
+    desc?: string;
+    elements?: unknown[];
+    brand?: unknown;
+    remove_logo?: boolean;
+    endCTAlink?: string;
+    endCTAtitle?: string;
+    endCTAtext?: string;
+    preview?: string;
+    primary_link?: string;
+    primary_text?: string;
+    secondary_text?: string;
+    secondary_link?: string;
+    platform?: string;
+    user_id?: string;
+    brand_kit?: {
+        primary_color?: string;
+        secondary_color?: string;
+        primary_text_color?: string;
+        secondary_text_color?: string;
+    } | null;
+};
+
+/** One video for the player; `locked` until the right password is given. */
+export async function getPublicVideo(
+    id: string,
+    password?: string,
+): Promise<PublicVideo | null> {
+    const { data, error } = await supabase.rpc("videco_public_video", {
+        p_id: id,
+        p_password: password ?? null,
+    });
+    if (error) throw error;
+    return (data as PublicVideo) ?? null;
+}
+
+/**
+ * A lead's personalised campaign video URL. Needs the lead's email (share
+ * links carry ai_email); the ai id alone is not accepted because ids are
+ * sequential. Pass the password if the video is protected.
+ */
+export async function getPublicAiVideoUrl(
+    videoId: string,
+    opts: { aiId?: string | number; email?: string; password?: string },
+): Promise<string | null> {
+    if (!opts.email) return null;
+    const { data, error } = await supabase.rpc("videco_public_ai_video", {
+        p_video_id: videoId,
+        p_ai_id: opts.aiId ? Number(opts.aiId) : null,
+        p_email: opts.email,
+        p_password: opts.password ?? null,
+    });
+    if (error) throw error;
+    return (data as string) ?? null;
+}
+
+export type VideoEvent = "view" | "video_play" | "page_view" | "link_click";
+
+/**
+ * Record a viewer event. Repeat events from the same browser update one row
+ * per video+event (count incremented), like upstream, but keyed per video.
+ */
+export async function trackVideoEvent(
+    videoId: string,
+    event: VideoEvent,
+    data: { name?: string; lead?: string } = {},
+): Promise<void> {
+    const rowKey = `videco:${event}:${videoId}`;
+    const countKey = `${rowKey}:count`;
+    let rowId: string | null = null;
+    let count = 1;
+    try {
+        rowId = localStorage.getItem(rowKey);
+        count = Number(localStorage.getItem(countKey) || 0) + 1;
+    } catch {
+        // storage blocked: still record the event
     }
-    return res.json();
+    const { data: id, error } = await supabase.rpc("videco_track_event", {
+        p_video_id: videoId,
+        p_event: event,
+        p_row_id: rowId,
+        p_data: {
+            user_agent:
+                typeof navigator !== "undefined" ? navigator.userAgent : "",
+            count,
+            ...data,
+        },
+    });
+    if (error) {
+        console.warn("[analytics]", error.message);
+        return;
+    }
+    try {
+        if (id) localStorage.setItem(rowKey, id as string);
+        localStorage.setItem(countKey, String(count));
+    } catch {
+        // ignore
+    }
 }
 
 // ============================================================================
 // SUPABASE STORAGE (helper for non-AI uploads)
 // ============================================================================
+/**
+ * Public Supabase Storage bucket for Videco media (recordings, voice samples,
+ * uploads). Must be public: the app stores getPublicUrl() links for playback
+ * and Muapi / Speechify / Cloudinary fetch them.
+ */
+export const MEDIA_BUCKET =
+    process.env.NEXT_PUBLIC_VIDECO_MEDIA_BUCKET || "videco-videos";
+
 export async function uploadToStorage(
     file: File,
-    bucket = "uploads",
-    tenantId = "default",
+    bucket = MEDIA_BUCKET,
+    // Kept for older callers; the folder is always the signed-in user's id,
+    // which the bucket's storage policy requires.
+    _legacyFolder?: string,
 ) {
-    const path = `${tenantId}/${crypto.randomUUID()}-${file.name}`;
+    const {
+        data: { session },
+    } = await supabase.auth.getSession();
+    if (!session?.user?.id) throw new Error("Sign in to upload files");
+    const safeName = file.name.replace(/[^\w.-]+/g, "_");
+    const path = `${session.user.id}/${crypto.randomUUID()}-${safeName}`;
+    // The bucket only accepts video/audio/image types; some recorders give
+    // blobs no type, so infer one from the extension.
+    const ext = safeName.split(".").pop()?.toLowerCase() ?? "";
+    const inferred: Record<string, string> = {
+        mp4: "video/mp4",
+        webm: "video/webm",
+        mov: "video/quicktime",
+        mp3: "audio/mpeg",
+        wav: "audio/wav",
+        m4a: "audio/mp4",
+        png: "image/png",
+        jpg: "image/jpeg",
+        jpeg: "image/jpeg",
+        webp: "image/webp",
+        gif: "image/gif",
+    };
+    const contentType = file.type || inferred[ext] || "video/webm";
     const { data, error } = await supabase.storage
         .from(bucket)
         .upload(path, file, {
-            contentType: file.type,
+            contentType,
             upsert: false,
         });
     if (error) throw error;
@@ -359,11 +551,12 @@ export const submitFeedback = (payload: Record<string, unknown>) =>
 // ============================================================================
 // AUTH (admin invite via Edge Function)
 // ============================================================================
+/** Invite a teammate; the server takes the tenant from the caller's session. */
 export const inviteTeamMember = (
     email: string,
     full_name: string,
-    tenant_id: string,
-) => callMuapi("auth/invite", { email, full_name, tenant_id });
+    workspace_id?: string,
+) => callMuapi("auth/invite", { email, full_name, workspace_id });
 
 // ============================================================================
 // DEFAULT EXPORT: grouped API surface
@@ -388,6 +581,7 @@ export const muapi = {
     videoToAudio,
     // Jobs
     pollJob,
+    pollUntilDone,
     listJobs,
     // Library
     listVideos,

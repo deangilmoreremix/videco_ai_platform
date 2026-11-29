@@ -18,7 +18,7 @@ import {
 } from "react-icons/fi";
 import ReactPlayer from "react-player";
 import { submitForm, submitFeedback } from "src/services";
-import { useEditorStore } from "src/store/editor";
+import { useEditorStore, InteractiveElementType } from "src/store/editor";
 import { SettingsHover } from "./settings-hover";
 import { useAnalytics } from "src/hooks/useAnalytics";
 import { InteractiveButton } from "./elements/button";
@@ -36,25 +36,7 @@ type PlayerTypes = {
     playing: boolean;
     embeded?: boolean;
     videcoBrandingRemoved?: boolean;
-    elements?: Array<{
-        id: string;
-        type: string;
-        time?: number | string;
-        endTime?: number | string;
-        name?: string;
-        url?: string;
-        link?: string;
-        butonPosition?: string;
-        defaultPosition?: { x: number; y: number };
-        user_id?: string;
-        form_enable_name?: boolean;
-        form_enable_email?: boolean;
-        form_enable_message?: boolean;
-        form_submit_text?: string;
-        answer_type?: string;
-        answers?: string;
-        answer_placeholder?: string;
-    }>;
+    elements?: InteractiveElementType[];
     isEditor?: boolean;
     setDuration: (value: number) => void;
     width?: string | number;
@@ -82,6 +64,7 @@ export const Player = ({
     elements,
     setVideo,
 }: PlayerTypes) => {
+    const [_activeElement, setActiveElement] = useState(null);
     const [isMouseInside, setIsMouseInside] = useState(false);
     const [updatedPlaying, setUpdatedPlaying] = useState(playing);
     const [isVolueClicked, setIsVolueClicked] = useState(false);
@@ -95,6 +78,7 @@ export const Player = ({
     const [hideForm, setHideForm] = useState(false);
     const [hideQuestion, setHideQuestion] = useState(false);
     const [activeAnswerType, setActiveAnswerType] = useState("list");
+    const [_previewFinished, setPreviewFinished] = useState(false);
     const [isLargerThan800] = useMediaQuery("(min-width: 670px)");
 
     const [volumeBar, setVolumeBar] = useState(1);
@@ -117,8 +101,8 @@ export const Player = ({
 
         updateInteractiveElements(updatedActiveElement);
     };
-    const handleDragStart = (_e, _data) => {
-        // kept for prop compatibility; activeElement tracking removed
+    const handleDragStart = (e, _data) => {
+        setActiveElement(e);
     };
 
     const addOpacityToHexColor = (hexColor, opacity) => {
@@ -216,7 +200,7 @@ export const Player = ({
                                     <InteractiveButton
                                         handleDragEnd={handleDragEnd}
                                         element={element}
-                                        id={id}
+                                        id={id as string}
                                         handleDragStart={handleDragStart}
                                         embeded={embeded}
                                         constraintsRef={constraintsRef}
@@ -240,7 +224,7 @@ export const Player = ({
                                             ) => {
                                                 await submitFeedback(data);
                                             }}
-                                            id={id}
+                                            id={id as string}
                                             setAnswerSubmitted={
                                                 setAnswerSubmitted
                                             }
@@ -269,7 +253,7 @@ export const Player = ({
                                         ) => {
                                             await submitForm(data);
                                         }}
-                                        id={id}
+                                        id={id as string}
                                         setFormSubmitted={setFormSubmitted}
                                         setHideForm={setHideForm}
                                         formSubmitted={formSubmitted}

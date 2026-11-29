@@ -388,12 +388,11 @@ export async function uploadImage(
     file: Buffer | Blob | File,
 ): Promise<{ url: string }> {
     const isFile = typeof File !== "undefined" && file instanceof File;
-    const filename = isFile
-        ? file.name
-        : (file as Blob | Buffer).name || "upload.png";
+    const filename = isFile ? (file as File).name : "upload.png";
+    const blob: Blob = Buffer.isBuffer(file) ? new Blob([file]) : file;
 
     const form = new FormData();
-    form.append("image", file, filename);
+    form.append("image", blob, filename);
 
     const { data } = await axios.post(`${MUAPI_BASE}/upload_image`, form, {
         headers: {
@@ -490,5 +489,6 @@ export const MUAPI_MODELS = {
     FAST_I2V: "seedance-lite-i2v",
     HIGH_QUALITY_I2V: "kling-o1-standard-image-to-video",
     OMNI_REFERENCE: "sd-2-omni-reference",
-    LIPSYNC: "ai-video-lipsync", // TODO [Muapi catalog]: confirm exact endpoint slug for lipsync service
+    // Must match the default used by the `api` Edge Function (LIPSYNC_MODEL).
+    LIPSYNC: process.env.MUAPI_LIPSYNC_MODEL || "sync-lipsync",
 } as const;
