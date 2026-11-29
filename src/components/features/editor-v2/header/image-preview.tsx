@@ -141,7 +141,9 @@ export const VideoPreview: React.FC<VideoPreviewProps> = ({ src: _src }) => {
     /**
      * Persist videos.preview; supabase reports failures in `error`. The
      * operation's signal cancels the request when it is superseded or the
-     * component unmounts, so a stale write can't land after a newer one.
+     * component unmounts. That narrows, but can't close, the window for a
+     * stale write: a request the server already received may still commit.
+     * Strict ordering would need a row version check on the server.
      */
     const savePreviewUrl = async (value: string, op: Op) => {
         if (!videoId) throw new Error("The video isn't loaded yet.");
