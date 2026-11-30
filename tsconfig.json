@@ -42,6 +42,9 @@
       ],
       "vectors/*": [
         "src/assets/vectors/*"
+      ],
+      "@bg0/browser": [
+        "node_modules/@bg0/browser/dist/index"
       ]
     },
     "incremental": true,
@@ -61,6 +64,7 @@
   "exclude": [
     "node_modules",
     "supabase/functions",
+    "worker",
     "test/*",
     "**/*.spec.ts",
     "**/*.spec.tsx",

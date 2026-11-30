@@ -9,6 +9,12 @@
   command = "yarn build"
   publish = ".next"
 
+[build.environment]
+  # onnxruntime-node (pulled in by the in-browser AI libraries) otherwise tries
+  # to download CUDA binaries during install, which fails on build machines.
+  # The app never uses it; the CPU binaries bundled in the package are enough.
+  ONNXRUNTIME_NODE_INSTALL_CUDA = "skip"
+
 [dev]
   command = "next dev"
   # Note: do NOT set `port` here. Netlify's framework detector already

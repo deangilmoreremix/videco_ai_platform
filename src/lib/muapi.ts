@@ -176,7 +176,7 @@ export async function uploadFile(
 
     const form = new FormData();
     if (Buffer.isBuffer(fileOrUrl)) {
-        form.append("file", new Blob([fileOrUrl]), filename);
+        form.append("file", new Blob([new Uint8Array(fileOrUrl)]), filename);
     } else if (fileOrUrl instanceof Blob) {
         form.append("file", fileOrUrl, filename);
     } else {
@@ -389,7 +389,9 @@ export async function uploadImage(
 ): Promise<{ url: string }> {
     const isFile = typeof File !== "undefined" && file instanceof File;
     const filename = isFile ? (file as File).name : "upload.png";
-    const blob: Blob = Buffer.isBuffer(file) ? new Blob([file]) : file;
+    const blob: Blob = Buffer.isBuffer(file)
+        ? new Blob([new Uint8Array(file)])
+        : file;
 
     const form = new FormData();
     form.append("image", blob, filename);

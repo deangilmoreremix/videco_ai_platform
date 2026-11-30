@@ -36,6 +36,7 @@ import Pricing from "@components/common/pricing";
 import { Player } from "@components/features/player";
 import { useSession } from "@supabase/auth-helpers-react";
 import { Formik, Form, Field } from "formik";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/router";
 import { rem } from "polished";
 import { useEffect, useRef, useState } from "react";
@@ -46,13 +47,35 @@ import {
     FiFlag,
     FiImage,
     FiLink,
+    FiList,
     FiRepeat,
+    FiScissors,
+    FiType,
+    FiUser,
 } from "react-icons/fi";
+import { supabase } from "src/services";
 import { useBrandKit } from "src/hooks/getBrandKit";
 import { useUserPlan } from "src/hooks/useUserPlan";
 import { useEditorStore } from "src/store/editor";
 import ThemeSidebar from "../theme-siderbar";
-import { PlayerSettings } from "./player-settings";
+import { PlayerSettings, PlayerSettingsType } from "./player-settings";
+import type { StoredCaptions } from "src/lib/captions";
+import { parseChapters } from "src/lib/chapters";
+import type {
+    CaptionStyle,
+    Chapter,
+    Personalization,
+    ViewerOverlayConfig,
+} from "src/lib/playbackTypes";
+import { overlayHasContent } from "src/lib/playbackTypes";
+import { sanitizeViewerOverlayConfig } from "src/remotion/sanitize";
+
+// The video editor (Remotion player + in-browser renderer) is heavy and
+// browser-only: load it on demand, never during SSR.
+const VideoEditorModal = dynamic(
+    () => import("@components/features/video-editor"),
+    { ssr: false },
+);
 
 type PagePreviewProps = {
     videoUrl: string;
@@ -79,9 +102,92 @@ export const PagePreview: React.FC<PagePreviewProps> = ({
         secondary_text_color: "#ffffff",
     });
     const [isModalOpen, setIsModalOpen] = useState(false);
-    const [settingsModalType, setSettingsModalType] = useState<
-        "cta" | "branding" | "preview" | "none" | "password"
-    >("none");
+    const [settingsModalType, setSettingsModalType] =
+        useState<PlayerSettingsType>("none");
+    // AI captions shown in this preview (kept in sync with the captions panel).
+    const [captions, setCaptions] = useState<StoredCaptions | null>(null);
+    // Set when captions change locally (captions panel, video editor), so a
+    // slower initial read can't overwrite them with stale data.
+    const captionsChangedRef = useRef(false);
+    const changeCaptions = (next: StoredCaptions | null) => {
+        captionsChangedRef.current = true;
+        setCaptions(next);
+    };
+    // Viewer playback settings shown in this preview (kept in sync with the
+    // captions / chapters / personalize panels), each with the same guard.
+    const [captionStyle, setCaptionStyle] = useState<CaptionStyle>("line");
+    const [chapters, setChapters] = useState<Chapter[]>([]);
+    const [overlay, setOverlay] = useState<ViewerOverlayConfig | null>(null);
+    // Sample viewer fields, so the owner sees the greeting filled in.
+    const [personalization, setPersonalization] = useState<Personalization>({
+        fname: "Alex",
+    });
+    const playbackChangedRef = useRef({
+        captionStyle: false,
+        chapters: false,
+        overlay: false,
+    });
+    const changeCaptionStyle = (next: CaptionStyle) => {
+        playbackChangedRef.current.captionStyle = true;
+        setCaptionStyle(next);
+    };
+    const changeChapters = (next: Chapter[]) => {
+        playbackChangedRef.current.chapters = true;
+        setChapters(next);
+    };
+    const changeOverlay = (
+        next: ViewerOverlayConfig | null,
+        sample: Personalization,
+    ) => {
+        playbackChangedRef.current.overlay = true;
+        setOverlay(next);
+        setPersonalization(sample);
+    };
+    useEffect(() => {
+        if (!router.query.id) return;
+        let stale = false;
+        captionsChangedRef.current = false;
+        playbackChangedRef.current = {
+            captionStyle: false,
+            chapters: false,
+            overlay: false,
+        };
+        setCaptionStyle("line");
+        setChapters([]);
+        setOverlay(null);
+        supabase
+            .from("videos")
+            .select("captions, show_captions, caption_style, chapters, overlay")
+            .eq("id", router.query.id)
+            .maybeSingle()
+            .then(({ data }) => {
+                if (stale) return;
+                if (!captionsChangedRef.current) {
+                    setCaptions(
+                        data?.show_captions === false
+                            ? null
+                            : data?.captions ?? null,
+                    );
+                }
+                const changed = playbackChangedRef.current;
+                if (!changed.captionStyle) {
+                    setCaptionStyle(
+                        data?.caption_style === "tiktok" ? "tiktok" : "line",
+                    );
+                }
+                if (!changed.chapters) {
+                    setChapters(parseChapters(data?.chapters));
+                }
+                if (!changed.overlay) {
+                    const o = sanitizeViewerOverlayConfig(data?.overlay);
+                    setOverlay(o && overlayHasContent(o) ? o : null);
+                }
+            });
+        return () => {
+            stale = true;
+        };
+    }, [router.query.id]);
+    const videoEditor = useDisclosure();
     const { isOpen, onClose, onOpen } = useDisclosure();
     const secondaryButton = useDisclosure();
     const session = useSession();
@@ -107,7 +213,7 @@ export const PagePreview: React.FC<PagePreviewProps> = ({
             const interval = setInterval(async () => {
                 try {
                     // Poll the Muapi job via Supabase Edge Function
-                    const { supabase, pollJob } = await import("src/services");
+                    const { pollJob } = await import("src/services");
                     const { data: jobs } = await supabase
                         .from("jobs")
                         .select("*")
@@ -288,7 +394,24 @@ export const PagePreview: React.FC<PagePreviewProps> = ({
             <PlayerSettings
                 isModalOpen={isModalOpen}
                 type={settingsModalType}
+                onCaptionsChange={(next, show) =>
+                    changeCaptions(show ? next : null)
+                }
+                onCaptionStyleChange={changeCaptionStyle}
+                onChaptersChange={changeChapters}
+                onOverlayChange={changeOverlay}
             />
+            {videoEditor.isOpen && router.query.id && (
+                <VideoEditorModal
+                    isOpen={videoEditor.isOpen}
+                    onClose={videoEditor.onClose}
+                    videoId={String(router.query.id)}
+                    onVideoChanged={({ url, showCaptions, captions }) => {
+                        setLatestUrl(url);
+                        changeCaptions(showCaptions ? captions : null);
+                    }}
+                />
+            )}
             <Text
                 textAlign="center"
                 fontSize={rem(32)}
@@ -355,6 +478,11 @@ export const PagePreview: React.FC<PagePreviewProps> = ({
                                 platform={meta?.platform}
                                 elements={interactiveElements}
                                 videoUrl={latestUrl}
+                                captions={captions}
+                                captionStyle={captionStyle}
+                                chapters={chapters}
+                                overlay={overlay}
+                                personalization={personalization}
                                 width="100%"
                                 embeded={true}
                                 isEditor={true}
@@ -505,6 +633,144 @@ export const PagePreview: React.FC<PagePreviewProps> = ({
                                     color="#9C9F9F"
                                 >
                                     Password
+                                </Text>
+                            </Button>
+                            <Button
+                                onClick={() => {
+                                    setIsModalOpen(!isModalOpen);
+                                    setSettingsModalType("captions");
+                                }}
+                                _hover={{
+                                    bg: "transparent",
+                                }}
+                                bg="transparent"
+                                display="flex"
+                                mt={10}
+                                flexDir="column"
+                            >
+                                <Box
+                                    bg={"#e8eef0"}
+                                    boxShadow="1px 1px 4px  #959595"
+                                    width="40px"
+                                    height={12}
+                                    p={3}
+                                    display="flex"
+                                    alignItems="center"
+                                    mb={2}
+                                    justifyContent="center"
+                                    rounded="full"
+                                >
+                                    <FiType />
+                                </Box>
+                                <Text
+                                    fontWeight={400}
+                                    fontSize="12px"
+                                    color="#9C9F9F"
+                                >
+                                    Captions
+                                </Text>
+                            </Button>
+                            <Button
+                                onClick={() => {
+                                    setIsModalOpen(!isModalOpen);
+                                    setSettingsModalType("chapters");
+                                }}
+                                _hover={{
+                                    bg: "transparent",
+                                }}
+                                bg="transparent"
+                                display="flex"
+                                mt={10}
+                                flexDir="column"
+                            >
+                                <Box
+                                    bg={"#e8eef0"}
+                                    boxShadow="1px 1px 4px  #959595"
+                                    width="40px"
+                                    height={12}
+                                    p={3}
+                                    display="flex"
+                                    alignItems="center"
+                                    mb={2}
+                                    justifyContent="center"
+                                    rounded="full"
+                                >
+                                    <FiList />
+                                </Box>
+                                <Text
+                                    fontWeight={400}
+                                    fontSize="12px"
+                                    color="#9C9F9F"
+                                >
+                                    Chapters
+                                </Text>
+                            </Button>
+                            <Button
+                                onClick={() => {
+                                    setIsModalOpen(!isModalOpen);
+                                    setSettingsModalType("personalize");
+                                }}
+                                _hover={{
+                                    bg: "transparent",
+                                }}
+                                bg="transparent"
+                                display="flex"
+                                mt={10}
+                                flexDir="column"
+                            >
+                                <Box
+                                    bg={"#e8eef0"}
+                                    boxShadow="1px 1px 4px  #959595"
+                                    width="40px"
+                                    height={12}
+                                    p={3}
+                                    display="flex"
+                                    alignItems="center"
+                                    mb={2}
+                                    justifyContent="center"
+                                    rounded="full"
+                                >
+                                    <FiUser />
+                                </Box>
+                                <Text
+                                    fontWeight={400}
+                                    fontSize="12px"
+                                    color="#9C9F9F"
+                                >
+                                    Personalize
+                                </Text>
+                            </Button>
+                            <Button
+                                onClick={videoEditor.onOpen}
+                                _hover={{
+                                    bg: "transparent",
+                                }}
+                                bg="transparent"
+                                display="flex"
+                                mt={10}
+                                flexDir="column"
+                                isDisabled={!router.query.id}
+                            >
+                                <Box
+                                    bg={"#e8eef0"}
+                                    boxShadow="1px 1px 4px  #959595"
+                                    width="40px"
+                                    height={12}
+                                    p={3}
+                                    display="flex"
+                                    alignItems="center"
+                                    mb={2}
+                                    justifyContent="center"
+                                    rounded="full"
+                                >
+                                    <FiScissors />
+                                </Box>
+                                <Text
+                                    fontWeight={400}
+                                    fontSize="12px"
+                                    color="#9C9F9F"
+                                >
+                                    Edit video
                                 </Text>
                             </Button>
                             <Button

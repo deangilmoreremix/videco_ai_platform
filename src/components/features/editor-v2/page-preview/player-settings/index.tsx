@@ -18,14 +18,45 @@ import {
 import { useEffect } from "react";
 import { useEditorStore } from "src/store/editor";
 import { VideoPreview } from "../../header/image-preview";
+import { CaptionsPanel } from "./captions-panel";
+import { ChaptersPanel } from "./chapters-panel";
+import { PersonalizePanel } from "./personalize-panel";
+import type { StoredCaptions } from "src/lib/captions";
+import type {
+    CaptionStyle,
+    Chapter,
+    Personalization,
+    ViewerOverlayConfig,
+} from "src/lib/playbackTypes";
+
+export type PlayerSettingsType =
+    | "cta"
+    | "branding"
+    | "preview"
+    | "none"
+    | "password"
+    | "captions"
+    | "chapters"
+    | "personalize";
 
 type PlayerSettingsProps = {
-    type: "cta" | "branding" | "preview" | "none" | "password";
+    type: PlayerSettingsType;
     isModalOpen: boolean;
+    onCaptionsChange?: (captions: StoredCaptions | null, show: boolean) => void;
+    onCaptionStyleChange?: (style: CaptionStyle) => void;
+    onChaptersChange?: (chapters: Chapter[]) => void;
+    onOverlayChange?: (
+        overlay: ViewerOverlayConfig | null,
+        personalization: Personalization,
+    ) => void;
 };
 export const PlayerSettings: React.FC<PlayerSettingsProps> = ({
     type,
     isModalOpen,
+    onCaptionsChange,
+    onCaptionStyleChange,
+    onChaptersChange,
+    onOverlayChange,
 }) => {
     const { isOpen, onOpen, onClose } = useDisclosure();
     const { meta, setVideoMeta } = useEditorStore();
@@ -37,18 +68,42 @@ export const PlayerSettings: React.FC<PlayerSettingsProps> = ({
 
     return (
         <>
-            <Modal onClose={onClose} isOpen={isOpen} isCentered>
+            <Modal
+                onClose={onClose}
+                isOpen={isOpen}
+                isCentered
+                scrollBehavior="inside"
+                size={type === "personalize" ? "xl" : "md"}
+            >
                 <ModalOverlay />
                 <ModalContent>
                     <ModalHeader>
                         <>{type === "cta" && "Update CTA"}</>
                         <>{type === "branding" && "Update Branding"}</>
                         <>{type === "preview" && "Update Preview Image"}</>
+                        <>{type === "captions" && "Captions"}</>
+                        <>{type === "chapters" && "Chapters"}</>
+                        <>{type === "personalize" && "Personalize"}</>
                     </ModalHeader>
                     <ModalCloseButton />
                     <ModalBody>
                         {type === "preview" && (
                             <VideoPreview src="https://placehold.co/250x140" />
+                        )}
+
+                        {type === "captions" && (
+                            <CaptionsPanel
+                                onChange={onCaptionsChange}
+                                onStyleChange={onCaptionStyleChange}
+                            />
+                        )}
+
+                        {type === "chapters" && (
+                            <ChaptersPanel onChange={onChaptersChange} />
+                        )}
+
+                        {type === "personalize" && (
+                            <PersonalizePanel onChange={onOverlayChange} />
                         )}
 
                         {type === "password" && (

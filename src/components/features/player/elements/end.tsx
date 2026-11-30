@@ -28,13 +28,16 @@ export const EndScreen = ({
             h="100%"
             left={0}
             top={0}
+            // Above the live overlay (970) and captions (980), under the
+            // controls (990).
+            zIndex={984}
         />
         <Box
             position="absolute"
             transform="translate(-50%, -50%)"
             left="50%"
             top="50%"
-            zIndex={99}
+            zIndex={985}
             textAlign="center"
         >
             {endCTA.link && endCTA.text && (

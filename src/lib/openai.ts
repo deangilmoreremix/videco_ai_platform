@@ -66,7 +66,9 @@ export async function transcribeAudio(
         ? audioBuffer
         : Buffer.from(audioBuffer);
 
-    const file = new File([buffer], "audio.mp3", { type: "audio/mpeg" });
+    const file = new File([new Uint8Array(buffer)], "audio.mp3", {
+        type: "audio/mpeg",
+    });
 
     const transcription = await openai.audio.transcriptions.create({
         file,
