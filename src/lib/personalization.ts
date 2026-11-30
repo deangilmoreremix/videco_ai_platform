@@ -104,11 +104,13 @@ export function cleanJobTitle(v: unknown): string | null {
     return clean(v, JOB_TITLE_RE, MAX_JOB_TITLE_LENGTH);
 }
 
-/** A phone number (digits, spaces, + ( ) . -; 3–25 chars), or null. */
+/** A phone number (digits, spaces, ( ) . -, one optional leading +; 3–25 chars), or null. */
 export function cleanPhone(v: unknown): string | null {
     if (typeof v !== "string") return null;
     const s = v.trim();
-    return /^[0-9 +().-]{3,25}$/.test(s) && /\d/.test(s) ? s : null;
+    return /^\+?[0-9 ().-]{2,24}$/.test(s) && s.length >= 3 && /\d/.test(s)
+        ? s
+        : null;
 }
 
 /** A country name (same characters as a name, ≤ 56 chars), or null. */

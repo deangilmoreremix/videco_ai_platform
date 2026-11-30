@@ -96,8 +96,10 @@ export function chaptersToVtt(
     const cues: string[] = [];
     list.forEach((c, i) => {
         const next = list[i + 1];
-        const stop = next ? next.startSec : end;
-        if (stop === null || stop <= c.startSec) return;
+        // Without a usable duration, the last chapter still gets a cue: it
+        // runs for an hour (players clamp cues to the media's length).
+        const stop = next ? next.startSec : end ?? c.startSec + 3600;
+        if (stop <= c.startSec) return;
         if (end !== null && c.startSec >= end) return;
         const title = c.title
             // A newline would end the cue; a blank line could start a new one.

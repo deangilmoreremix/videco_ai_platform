@@ -1,5 +1,5 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
-import type { CaptionStyle, ViewerOverlayConfig } from "src/lib/playbackTypes";
+import type { CaptionStyle } from "src/lib/playbackTypes";
 
 // ============================================================================
 // Lazily-initialized client for browser use.
@@ -315,7 +315,8 @@ export type PublicVideo = {
     /** Timeline chapters as stored (validate with parseChapters). */
     chapters?: unknown;
     /** Owner's live overlay (videos.overlay). */
-    overlay?: ViewerOverlayConfig | null;
+    /** Raw DB data: run it through sanitizeViewerOverlayConfig before use. */
+    overlay?: unknown;
     /** Default for the viewer's "Even volume" toggle. */
     even_volume?: boolean | null;
     brand_kit?: {

@@ -6,6 +6,7 @@ import {
     SliderThumb,
     SliderTrack,
     useMediaQuery,
+    useToast,
 } from "@chakra-ui/react";
 import dynamic from "next/dynamic";
 import React, { useCallback, useEffect, useMemo, useRef } from "react";
@@ -273,7 +274,18 @@ export const Player = ({
 
     // --- Media element features ---
     const fullscreen = useFullscreen(constraintsRef, videoEl);
-    const pip = usePictureInPicture(videoEl);
+    const toast = useToast();
+    const onPipError = useCallback(() => {
+        if (!toast.isActive("pip-error")) {
+            toast({
+                id: "pip-error",
+                title: "Picture-in-picture isn't available right now.",
+                status: "info",
+                duration: 3000,
+            });
+        }
+    }, [toast]);
+    const pip = usePictureInPicture(videoEl, onPipError);
     const overlayBox = useElementBox(
         overlayHasContent(overlay) ? videoEl : null,
         constraintsRef,

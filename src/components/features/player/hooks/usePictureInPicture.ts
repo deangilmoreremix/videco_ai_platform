@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 
 /** Picture-in-picture for a <video>; `supported` is false where unavailable. */
-export function usePictureInPicture(videoEl: HTMLVideoElement | null) {
+export function usePictureInPicture(
+    videoEl: HTMLVideoElement | null,
+    /** Called when the browser refuses (no metadata yet, policy, headless). */
+    onError?: (err: unknown) => void,
+) {
     const [active, setActive] = useState(false);
 
     useEffect(() => {
@@ -35,10 +39,10 @@ export function usePictureInPicture(videoEl: HTMLVideoElement | null) {
             } else {
                 await videoEl.requestPictureInPicture();
             }
-        } catch {
-            // Refused (no metadata yet, policy, headless).
+        } catch (err) {
+            onError?.(err);
         }
-    }, [videoEl]);
+    }, [videoEl, onError]);
 
     return { supported, active, toggle };
 }

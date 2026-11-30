@@ -150,9 +150,10 @@ export function toCaptionLines(
     items: Caption[],
     combineWithinMs = 1200,
 ): CaptionLine[] {
-    if (!items.length) return [];
+    const valid = (items ?? []).filter(Boolean);
+    if (!valid.length) return [];
     const { pages } = createTikTokStyleCaptions({
-        captions: items,
+        captions: valid,
         combineTokensWithinMilliseconds: combineWithinMs,
         // Start a new line after a pause, so a phrase isn't shown before
         // it is spoken.
@@ -217,13 +218,14 @@ export function parseStoredCaptions(value: unknown): StoredCaptions | null {
         (c): c is Caption =>
             !!c &&
             typeof c.text === "string" &&
-            typeof c.startMs === "number" &&
-            typeof c.endMs === "number",
+            Number.isFinite(c.startMs) &&
+            Number.isFinite(c.endMs) &&
+            c.endMs >= c.startMs,
     );
     return {
         version: 1,
         model: String(v.model ?? ""),
-        language: v.language ?? null,
+        language: typeof v.language === "string" ? v.language : null,
         generatedAt: String(v.generatedAt ?? ""),
         items,
     };
@@ -268,6 +270,7 @@ export function captionWordsForLine(
     return items
         .filter(
             (c) =>
+                !!c &&
                 c.startMs >= line.startMs &&
                 c.startMs < line.endMs &&
                 typeof c.text === "string" &&

@@ -32,7 +32,15 @@ export type RemotionRuntime = {
  * alias as the app's next.config.js.
  */
 export function lottieLightOverride(c: WebpackConfig, nodeModulesDir: string): WebpackConfig {
-    const light = require.resolve("lottie-web/build/player/lottie_light", { paths: [nodeModulesDir] });
+    let light: string;
+    try {
+        light = require.resolve("lottie-web/build/player/lottie_light", { paths: [nodeModulesDir] });
+    } catch {
+        // Fail closed: bundling the full build would let animation JSON run code.
+        throw new Error(
+            "lottie-web light build not found; refusing to bundle the compositions (security: the full build evals Lottie expressions)",
+        );
+    }
     const alias = c.resolve?.alias;
     return {
         ...c,
