@@ -143,6 +143,9 @@ export const Editor: React.FC = () => {
                         .from("jobs")
                         .select("id")
                         .eq("input->>video_id", String(videoId))
+                        // Server worker jobs (provider "worker") are not
+                        // Muapi jobs and are polled elsewhere.
+                        .eq("provider", "muapi")
                         .order("created_at", { ascending: false })
                         .limit(1)
                         .maybeSingle();

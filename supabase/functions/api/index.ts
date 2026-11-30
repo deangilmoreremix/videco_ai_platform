@@ -444,7 +444,7 @@ async function getTenantFromRequest(req: Request): Promise<string | null> {
 }
 
 /** Caller must own the row (rows are owned by user_id, as in RLS). */
-async function ownsRow(table: "videos" | "ai_videos", id: unknown, userId: string | null): Promise<boolean> {
+async function ownsRow(table: "videos" | "ai_videos" | "leads", id: unknown, userId: string | null): Promise<boolean> {
   if (!userId || id == null || id === "") return false;
   const { data } = await supabase.from(table).select("id").eq("id", id).eq("user_id", userId).maybeSingle();
   return !!data;
@@ -486,6 +486,180 @@ function limitJson(v: unknown): Record<string, unknown> {
   if (!v || typeof v !== "object") return {};
   const text = JSON.stringify(v);
   return text.length > 20000 ? { truncated: true } : (v as Record<string, unknown>);
+}
+
+// ============================================================================
+// Server worker jobs (worker/ service; queue in migration 20261202)
+// ============================================================================
+// Mirrors worker/src/jobs.ts validatePayload. The worker re-validates every
+// payload and does the DNS-level SSRF checks; this rejects bad input early.
+const WORKER_KINDS = ["personalized_intro", "website_capture", "transcribe", "media_convert"] as const;
+type WorkerKind = (typeof WORKER_KINDS)[number];
+const WORKER_RESOURCE: Record<WorkerKind, ResourceType | undefined> = {
+  personalized_intro: "video",
+  website_capture: "image",
+  transcribe: undefined,
+  media_convert: undefined,
+};
+// Per-kind daily caps (inside the overall VIDECO_DAILY_JOB_LIMIT), e.g.
+// VIDECO_WORKER_KIND_LIMITS={"website_capture":50}. Enforced atomically by
+// the videco_enqueue_worker_job RPC together with the daily limit.
+const WORKER_KIND_LIMITS: Record<WorkerKind, number> = (() => {
+  const defaults: Record<WorkerKind, number> = {
+    personalized_intro: DAILY_JOB_LIMIT,
+    website_capture: 100,
+    transcribe: 50,
+    media_convert: 50,
+  };
+  try {
+    const raw = JSON.parse(Deno.env.get("VIDECO_WORKER_KIND_LIMITS") || "{}");
+    for (const k of Object.keys(defaults) as WorkerKind[]) {
+      const n = Number(raw?.[k]);
+      if (Number.isInteger(n) && n >= 0) defaults[k] = n;
+    }
+  } catch {
+    console.error("[api] VIDECO_WORKER_KIND_LIMITS is not valid JSON; using defaults");
+  }
+  return defaults;
+})();
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const WHISPER_MODELS = ["tiny", "tiny.en", "base", "base.en", "small", "small.en"];
+
+function validateWorkerPayload(kind: WorkerKind, raw: unknown): Record<string, unknown> {
+  const bad = (m: string): never => {
+    throw new HttpError(400, m);
+  };
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) bad("payload must be an object");
+  if (JSON.stringify(raw).length > 64 * 1024) bad("payload too large");
+  const o = raw as Record<string, unknown>;
+  const has = (k: string) => o[k] !== undefined && o[k] !== null && o[k] !== "";
+  const uuid = (k: string, req = false) => {
+    if (!has(k)) return req ? bad(`${k} is required`) : undefined;
+    return typeof o[k] === "string" && UUID_RE.test(o[k] as string) ? (o[k] as string).toLowerCase() : bad(`${k} must be a uuid`);
+  };
+  const bigId = (k: string) => {
+    if (!has(k)) return undefined;
+    const s = typeof o[k] === "number" ? String(o[k]) : o[k];
+    return typeof s === "string" && /^[1-9][0-9]{0,18}$/.test(s) ? s : bad(`${k} must be a positive integer id`);
+  };
+  const text = (k: string, max: number, req = false) => {
+    if (!has(k)) return req ? bad(`${k} is required`) : undefined;
+    if (typeof o[k] !== "string") bad(`${k} must be a string`);
+    const t = (o[k] as string).replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+    if (!t && req) bad(`${k} is required`);
+    if (t.length > max) bad(`${k} is longer than ${max} characters`);
+    return t || undefined;
+  };
+  const httpUrl = (k: string, req = false, value: unknown = o[k]) => {
+    if (value === undefined || value === null || value === "") return req ? bad(`${k} is required`) : undefined;
+    if (typeof value !== "string" || value.length > 2048) bad(`${k} must be a URL of at most 2048 characters`);
+    let s = (value as string).trim();
+    if (k === "website" || k === "url") {
+      if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = `https://${s}`;
+    }
+    let u: URL;
+    try {
+      u = new URL(s);
+    } catch {
+      return bad(`${k} is not a valid URL`);
+    }
+    if (u.protocol !== "http:" && u.protocol !== "https:") bad(`${k} must use http or https`);
+    if (u.username || u.password) bad(`${k} must not contain credentials`);
+    const host = u.hostname.replace(/^\[|\]$/g, "");
+    if (/^(localhost|.*\.localhost|.*\.local|.*\.internal|metadata)$/i.test(host) ||
+        /^(127\.|10\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) || host.includes(":")) {
+      bad(`${k} is not allowed`);
+    }
+    return u.toString();
+  };
+  const num = (k: string, min: number, max: number, int = false) => {
+    if (!has(k)) return undefined;
+    const n = typeof o[k] === "string" ? Number(o[k]) : o[k];
+    if (typeof n !== "number" || !Number.isFinite(n) || n < min || n > max || (int && !Number.isInteger(n))) {
+      bad(`${k} must be a number in [${min}, ${max}]`);
+    }
+    return n as number;
+  };
+  const bool = (k: string) => {
+    if (o[k] === undefined || o[k] === null) return undefined;
+    return typeof o[k] === "boolean" ? (o[k] as boolean) : bad(`${k} must be a boolean`);
+  };
+  const oneOf = (k: string, allowed: readonly string[]) => {
+    if (!has(k)) return undefined;
+    return allowed.includes(o[k] as string) ? (o[k] as string) : bad(`${k} must be one of ${allowed.join(", ")}`);
+  };
+  const clean = (v: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined));
+
+  if (kind === "personalized_intro") {
+    let brand: Record<string, string> | undefined;
+    if (o.brand !== undefined && o.brand !== null) {
+      const b = o.brand as Record<string, unknown>;
+      const hex = (v: unknown) => typeof v === "string" && /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(v);
+      if (typeof b !== "object" || !hex(b.primary_color) || !hex(b.text_color)) bad("brand colors must be hex (#rrggbb)");
+      brand = { primary_color: b.primary_color as string, text_color: b.text_color as string };
+    }
+    return clean({
+      video_id: uuid("video_id", true),
+      ai_video_id: bigId("ai_video_id"),
+      lead_id: uuid("lead_id"),
+      first_name: text("first_name", 80, true),
+      greeting: text("greeting", 80),
+      website: httpUrl("website"),
+      background_image_url: httpUrl("background_image_url"),
+      background_video_url: httpUrl("background_video_url"),
+      logo_url: httpUrl("logo_url"),
+      intro_sec: num("intro_sec", 1, 15),
+      use_captions: bool("use_captions"),
+      caption_style: oneOf("caption_style", ["line", "tiktok"]),
+      brand,
+      // Render cost bounds (the worker enforces them again).
+      width: num("width", 64, 1920, true),
+      height: num("height", 64, 1920, true),
+      fps: num("fps", 10, 60, true),
+    });
+  }
+  if (kind === "website_capture") {
+    return clean({
+      url: httpUrl("url", true),
+      ai_video_id: bigId("ai_video_id"),
+      lead_id: uuid("lead_id"),
+      full_page: bool("full_page"),
+      width: num("width", 320, 3840, true),
+      height: num("height", 240, 2160, true),
+    });
+  }
+  if (kind === "transcribe") {
+    return clean({
+      video_id: uuid("video_id", true),
+      language: text("language", 32),
+      model: oneOf("model", WHISPER_MODELS),
+      save: bool("save"),
+    });
+  }
+  const operation = oneOf("operation", ["webm_to_mp4", "image_convert"]);
+  if (operation === "webm_to_mp4") {
+    const out = clean({
+      operation,
+      video_id: uuid("video_id"),
+      source_url: httpUrl("source_url"),
+      replace: bool("replace"),
+    });
+    if (!out.video_id && !out.source_url) bad("video_id or source_url is required");
+    if (out.replace && !out.video_id) bad("replace needs video_id");
+    return out;
+  }
+  if (operation === "image_convert") {
+    return clean({
+      operation,
+      source_url: httpUrl("source_url", true),
+      format: oneOf("format", ["png", "jpeg", "webp"]),
+      max_width: num("max_width", 16, 8192, true),
+      max_height: num("max_height", 16, 8192, true),
+      quality: num("quality", 1, 100, true),
+    });
+  }
+  return bad("operation is required (webm_to_mp4 | image_convert)");
 }
 
 async function getUserIdFromRequest(req: Request): Promise<string | null> {
@@ -1528,6 +1702,69 @@ Deno.serve(async (req: Request) => {
       }
 
       return json({ data: { job_id: job.id, request_id: requestId, mode: "muapi", status: "processing" } }, 201);
+    }
+
+    // ========================================================================
+    // SERVER WORKER JOBS
+    //   POST /api/worker/enqueue  { kind, payload }
+    //     -> { data: { job_id, kind, status: "queued" } }
+    // Queued for the self-hosted worker (worker/), which claims it with
+    // videco_claim_job. Status: GET /api/jobs?id=<job_id>&action=poll
+    // (worker jobs have no request_id, so the poll never calls Muapi; on
+    // completion it returns output.outputs as `outputs`).
+    // ========================================================================
+    if (segments[0] === "worker" && segments[1] === "enqueue" && req.method === "POST") {
+      const tenantId = await getTenantFromRequest(req);
+      const userId = await getUserIdFromRequest(req);
+      if (!tenantId || !userId) return json({ error: "Auth required" }, 401);
+      const body = await req.json().catch(() => null);
+      const kind = body?.kind;
+      if (!WORKER_KINDS.includes(kind)) {
+        return json({ error: `kind must be one of ${WORKER_KINDS.join(", ")}` }, 400);
+      }
+      const payload = validateWorkerPayload(kind as WorkerKind, body?.payload);
+
+      // Every referenced row must belong to the caller.
+      if (payload.video_id && !(await ownsRow("videos", payload.video_id, userId))) {
+        return json({ error: "Video not found" }, 404);
+      }
+      if (payload.ai_video_id && !(await ownsRow("ai_videos", payload.ai_video_id, userId))) {
+        return json({ error: "Campaign video not found" }, 404);
+      }
+      if (payload.lead_id && !(await ownsRow("leads", payload.lead_id, userId))) {
+        return json({ error: "Lead not found" }, 404);
+      }
+      // Quota check + insert in one transaction (per-user advisory lock;
+      // counted from a ledger users cannot delete). Row ids stay in
+      // `payload` only: `input.video_id` is what the editor's Muapi polling
+      // looks up, so worker jobs must not carry it there.
+      const { data: jobId, error } = await supabase.rpc("videco_enqueue_worker_job", {
+        p_user: userId,
+        p_tenant: tenantId,
+        p_kind: kind,
+        p_payload: payload,
+        p_input: { worker_kind: kind },
+        p_resource_type: WORKER_RESOURCE[kind as WorkerKind] ?? null,
+        p_daily_limit: DAILY_JOB_LIMIT,
+        p_kind_limit: WORKER_KIND_LIMITS[kind as WorkerKind],
+        p_units: 1,
+      });
+      if (error) {
+        if (/videco_quota_exceeded/.test(error.message || "")) {
+          return json({
+            error: (error as { details?: string }).details === "kind"
+              ? `Daily limit for ${kind} reached`
+              : "Daily generation limit reached",
+          }, 429);
+        }
+        throw error;
+      }
+
+      if (kind === "personalized_intro" && payload.ai_video_id) {
+        await supabase.from("ai_videos").update({ status: "in_progress" })
+          .eq("id", payload.ai_video_id).eq("user_id", userId);
+      }
+      return json({ data: { job_id: jobId, kind, status: "queued" } }, 201);
     }
 
     // ========================================================================

@@ -294,9 +294,13 @@ export const StepGenerate: React.FC<StepImportProps> = () => {
                                             >
                                                 {video.status === "completed" &&
                                                     "Completed"}
-                                                {video.status === "error" &&
+                                                {(video.status === "error" ||
+                                                    video.status ===
+                                                        "failed") &&
                                                     "Error - Please retry"}
-                                                {video.status === "pending" && (
+                                                {(video.status === "pending" ||
+                                                    video.status ===
+                                                        "in_progress") && (
                                                     <>
                                                         <Spinner size="xs" />{" "}
                                                         <Box ml={2}>
@@ -304,8 +308,13 @@ export const StepGenerate: React.FC<StepImportProps> = () => {
                                                         </Box>
                                                     </>
                                                 )}
-                                                {video.status === "error" && (
+                                                {(video.status === "error" ||
+                                                    video.status ===
+                                                        "failed") && (
                                                     <Box>
+                                                        {video.notes
+                                                            ? `${video.notes}. `
+                                                            : ""}
                                                         If this presist please
                                                         contact support
                                                     </Box>

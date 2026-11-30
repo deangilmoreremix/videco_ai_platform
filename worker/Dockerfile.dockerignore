@@ -1,0 +1,12 @@
+# Used by BuildKit for `docker build -f worker/Dockerfile .` (repo root context).
+*
+!worker/package.json
+!worker/package-lock.json
+!worker/tsconfig.json
+!worker/tsconfig.build.json
+!worker/src/**
+!worker/scripts/**
+!worker/imagemagick-policy.xml
+!src/remotion/**
+src/remotion/__tests__
+**/node_modules

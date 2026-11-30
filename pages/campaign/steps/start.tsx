@@ -33,6 +33,7 @@ import { supabase, pollUntilDone } from "src/services";
 import { useEditorStore } from "src/store/editor";
 import { AudioRecorder } from "react-audio-voice-recorder";
 import { processAIVideos } from "src/services/api/createAIPreview";
+import { enqueueWorkerJob, runLimited } from "src/services/api/workerJobs";
 import { useFetchTeamData } from "src/hooks/useFetchTeamData";
 import {
     FiArrowLeft,
@@ -89,6 +90,11 @@ const Start: React.FC = () => {
     const [userAudio, setUserAudio] = useState<string | null>(null);
     const [fullname, setFullname] = useState<string>("");
     const [background, setBackground] = useState<string>("website");
+    // "lipsync": Muapi lip-sync of the greeting (default).
+    // "server_intro": personalized intro rendered by the server worker.
+    const [generationMode, setGenerationMode] = useState<
+        "lipsync" | "server_intro"
+    >("lipsync");
     const { getPlan } = useUserPlan();
     const [aiIntro, setAiIntro] = useState<string | null>(null);
     const [jobUpdates, setJobUpdates] = useState("pending");
@@ -505,7 +511,84 @@ const Start: React.FC = () => {
             setLoading(false);
         }
     };
+    /**
+     * Server worker renders: at most 3 enqueue requests at a time. A 429
+     * (daily limit) stops the run; a lead the server rejects gets its
+     * ai_videos row marked failed so the generate step shows it as failed.
+     */
+    const enqueueServerIntros = async (): Promise<void> => {
+        const leads = convertCsvData(csvData);
+        let queued = 0;
+        let failed = 0;
+        let quotaMessage = "";
+        const { started } = await runLimited(leads, 3, async (el) => {
+            const dbData = await updateAIDB(
+                el.email,
+                el.fname,
+                el.lname,
+                el.website,
+            );
+            const aiVideoId = dbData?.[0]?.id;
+            const res = await enqueueWorkerJob("personalized_intro", {
+                video_id: router.query.id,
+                ai_video_id: aiVideoId,
+                first_name: el.fname || "there",
+                greeting: the_greeting(language, greeting),
+                website:
+                    background === "website" && el.website
+                        ? el.website
+                        : undefined,
+            });
+            if (res.ok) {
+                queued++;
+                return true;
+            }
+            failed++;
+            if (aiVideoId) {
+                await supabase
+                    .from("ai_videos")
+                    .update({ status: "failed", notes: res.error })
+                    .eq("id", aiVideoId);
+            }
+            if (res.status === 429) {
+                quotaMessage = res.error;
+                return false; // stop: every further lead would fail too
+            }
+            return true;
+        });
+        const notStarted = leads.length - started;
+        if (quotaMessage) {
+            toast({
+                title: "Daily limit reached",
+                description: `${quotaMessage}. ${queued} video(s) queued, ${failed} failed, ${notStarted} not started. Try the rest tomorrow.`,
+                status: "error",
+                duration: null,
+                isClosable: true,
+            });
+        } else if (failed) {
+            toast({
+                title: `${failed} video(s) could not be queued`,
+                description: `${queued} queued. The failed leads are marked as failed; check their website and name.`,
+                status: "warning",
+                duration: 9000,
+                isClosable: true,
+            });
+        } else {
+            toast({
+                title: `${queued} personalized video(s) queued`,
+                status: "success",
+                duration: 4000,
+                isClosable: true,
+            });
+        }
+    };
+
     const generateVideosAndUploadCSV = async () => {
+        if (generationMode === "server_intro") {
+            await enqueueServerIntros();
+            setJobsGenerated(true);
+            return;
+        }
         convertCsvData(csvData).forEach(async (el) => {
             // Store the lead's website only; the LinkedIn session cookie is
             // sent to the server for the screenshot and never saved.
@@ -541,10 +624,15 @@ const Start: React.FC = () => {
         });
         setJobsGenerated(true);
     };
-    const continueToNextStep = () => {
+    const continueToNextStep = async () => {
         if (csvCompleted) {
             setLoading(true);
-            generateVideosAndUploadCSV();
+            if (generationMode === "server_intro") {
+                // Wait for the (rate-limited) enqueue so its result is shown.
+                await generateVideosAndUploadCSV();
+            } else {
+                generateVideosAndUploadCSV();
+            }
             setLoading(false);
             router.push(`/videos/edit?id=${router.query.id}&preview=true`);
         }
@@ -902,6 +990,34 @@ const Start: React.FC = () => {
                                 </option>
                                 <option value="secondery" disabled>
                                     Secondary video (Coming soon)
+                                </option>
+                            </Select>
+                            <Text
+                                fontSize="16"
+                                textAlign="left"
+                                color="#05405A"
+                                mt={4}
+                            >
+                                How should each lead's video be made?
+                            </Text>
+                            <Select
+                                mt={1}
+                                border="1px solid black"
+                                width="md"
+                                value={generationMode}
+                                onChange={(el) =>
+                                    setGenerationMode(
+                                        el.target.value as
+                                            | "lipsync"
+                                            | "server_intro",
+                                    )
+                                }
+                            >
+                                <option value="lipsync">
+                                    AI voice greeting (lip-sync)
+                                </option>
+                                <option value="server_intro">
+                                    Render personalized intro (server)
                                 </option>
                             </Select>
                         </Box>
