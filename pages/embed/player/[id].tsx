@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, {
+    useCallback,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from "react";
 import {
     Box,
     Button,
@@ -22,6 +28,15 @@ import {
     getPublicVideo,
     trackVideoEvent,
 } from "src/services";
+import { parseChapters } from "src/lib/chapters";
+import { cleanPersonalization } from "src/lib/personalization";
+// Pure (no Remotion runtime imports), so it stays out of the first-load JS.
+import { sanitizeViewerOverlayConfig } from "src/remotion/sanitize";
+import type {
+    CaptionStyle,
+    Chapter,
+    ViewerOverlayConfig,
+} from "src/lib/playbackTypes";
 
 const Edit: React.FC = () => {
     const router = useRouter();
@@ -47,6 +62,10 @@ const Edit: React.FC = () => {
         endCTAtext: "",
         endCTAtitle: "",
         captions: null as unknown,
+        caption_style: "line" as CaptionStyle,
+        chapters: [] as Chapter[],
+        overlay: null as ViewerOverlayConfig | null,
+        even_volume: true,
     });
     const [playing, setPlaying] = useState(false);
     const [input, setInput] = useState("");
@@ -62,6 +81,16 @@ const Edit: React.FC = () => {
         video: _video,
     } = useEditorStore();
     const [locked, setLocked] = useState(false);
+    // Viewer name / company from the share link, validated (bad values dropped).
+    const personalization = useMemo(
+        () =>
+            cleanPersonalization({
+                fname: router.query.fname,
+                lname: router.query.lname,
+                company: router.query.company,
+            }),
+        [router.query.fname, router.query.lname, router.query.company],
+    );
     const [wrongPassword, setWrongPassword] = useState(false);
 
     // Loads through the videco_public_video RPC: anonymous viewers can't read
@@ -120,6 +149,11 @@ const Edit: React.FC = () => {
                 endCTAtitle: video.endCTAtitle ?? "",
                 endCTAtext: video.endCTAtext ?? "",
                 captions: video.captions ?? null,
+                caption_style:
+                    video.caption_style === "tiktok" ? "tiktok" : "line",
+                chapters: parseChapters(video.chapters),
+                overlay: sanitizeViewerOverlayConfig(video.overlay),
+                even_volume: video.even_volume ?? true,
             }));
             setInteractiveElements((video.elements as never[]) ?? []);
         },
@@ -202,7 +236,9 @@ const Edit: React.FC = () => {
                 <Box w="full" height="full" bg="transparent">
                     <Player
                         videcoBrandingRemoved={videoRest?.remove_logo ?? false}
-                        preview={"/default_thumb.png"}
+                        preview={videoRest.preview || "/default_thumb.png"}
+                        poster={videoRest.preview || "/default_thumb.png"}
+                        title={videoRest.name || undefined}
                         embeded={true}
                         onPlayerPlay={onPlayerPlay}
                         height="100%"
@@ -212,6 +248,11 @@ const Edit: React.FC = () => {
                         platform={videoRest.platform}
                         videoUrl={videoUrl}
                         captions={videoRest.captions}
+                        captionStyle={videoRest.caption_style}
+                        chapters={videoRest.chapters}
+                        overlay={videoRest.overlay}
+                        personalization={personalization}
+                        evenVolume={videoRest.even_volume}
                         playerRef={playerRef}
                         playing={playing}
                         endCTA={{

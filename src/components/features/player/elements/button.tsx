@@ -94,7 +94,8 @@ export const InteractiveButton = ({
                 right={buttonPositionRight}
                 bottom={buttonPositionBottom}
                 key={element.id}
-                zIndex={4}
+                // Above the live overlay (970) and captions (980).
+                zIndex={985}
                 marginTop={5}
                 marginLeft={5}
                 color={"black"}

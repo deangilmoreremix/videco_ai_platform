@@ -73,11 +73,18 @@ const Edit: React.FC<{ videoData: any }> = ({ videoData }) => {
         video: _video,
     } = useEditorStore();
     const [locked, setLocked] = useState(false);
+    // Personalization fields go along too; the player validates them.
+    const queryParam = (key: string) => {
+        const v = router.query[key];
+        return encodeURIComponent(String((Array.isArray(v) ? v[0] : v) ?? ""));
+    };
     const playerSrc = `/embed/player/${encodeURIComponent(
         String(router.query.id ?? ""),
-    )}?ai=${encodeURIComponent(
-        String(router.query.ai ?? ""),
-    )}&ai_email=${encodeURIComponent(String(router.query.ai_email ?? ""))}`;
+    )}?ai=${queryParam("ai")}&ai_email=${queryParam(
+        "ai_email",
+    )}&fname=${queryParam("fname")}&lname=${queryParam(
+        "lname",
+    )}&company=${queryParam("company")}`;
     const [wrongPassword, setWrongPassword] = useState(false);
 
     // Loads through the videco_public_video RPC: anonymous viewers can't read
@@ -265,6 +272,9 @@ const Edit: React.FC<{ videoData: any }> = ({ videoData }) => {
                         {!!videoRest.name && !router.query.method ? (
                             <iframe
                                 src={playerSrc}
+                                title={videoRest.name || "Video player"}
+                                allow="autoplay; fullscreen; picture-in-picture"
+                                allowFullScreen
                                 style={{
                                     width: "100%",
                                     overflow: "hidden",
@@ -281,6 +291,9 @@ const Edit: React.FC<{ videoData: any }> = ({ videoData }) => {
                         ) : (
                             <iframe
                                 src={playerSrc}
+                                title={videoRest.name || "Video player"}
+                                allow="autoplay; fullscreen; picture-in-picture"
+                                allowFullScreen
                                 style={{
                                     width: "100%",
                                     overflow: "hidden",

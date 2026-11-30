@@ -62,14 +62,36 @@ export type ViewerOverlayConfig = {
     };
 };
 
-/** True when an overlay config would draw anything. */
+/**
+ * True when an overlay config would draw anything. Safe on any value (the
+ * config may come straight from the database): it never throws.
+ */
 export function overlayHasContent(
     o: ViewerOverlayConfig | null | undefined,
 ): boolean {
+    if (!o || typeof o !== "object" || Array.isArray(o)) return false;
+    const g = (o as { greeting?: unknown }).greeting as
+        | { template?: unknown }
+        | null
+        | undefined;
+    const logo = (o as { logo?: unknown }).logo as
+        | { url?: unknown }
+        | null
+        | undefined;
+    const stickers = (o as { stickers?: unknown }).stickers;
+    const hasGreeting =
+        !!g &&
+        typeof g === "object" &&
+        typeof g.template === "string" &&
+        g.template.trim() !== "";
+    const hasLogo =
+        !!logo &&
+        typeof logo === "object" &&
+        typeof logo.url === "string" &&
+        logo.url.trim() !== "";
     return (
-        !!o &&
-        (!!o.greeting?.template?.trim() ||
-            !!o.logo?.url ||
-            !!o.stickers?.length)
+        hasGreeting ||
+        hasLogo ||
+        (Array.isArray(stickers) && stickers.length > 0)
     );
 }

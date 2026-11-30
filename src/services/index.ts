@@ -1,4 +1,5 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
+import type { CaptionStyle, ViewerOverlayConfig } from "src/lib/playbackTypes";
 
 // ============================================================================
 // Lazily-initialized client for browser use.
@@ -309,6 +310,14 @@ export type PublicVideo = {
     user_id?: string;
     /** AI captions (null when the owner turned them off). */
     captions?: unknown;
+    /** How captions are drawn ("line" or "tiktok" word highlight). */
+    caption_style?: CaptionStyle | null;
+    /** Timeline chapters as stored (validate with parseChapters). */
+    chapters?: unknown;
+    /** Owner's live overlay (videos.overlay). */
+    overlay?: ViewerOverlayConfig | null;
+    /** Default for the viewer's "Even volume" toggle. */
+    even_volume?: boolean | null;
     brand_kit?: {
         primary_color?: string;
         secondary_color?: string;

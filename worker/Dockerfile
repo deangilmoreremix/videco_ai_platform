@@ -71,6 +71,8 @@ COPY worker/imagemagick-policy.xml /etc/ImageMagick-6/policy.xml
 # The compositions, bundled once when the worker starts (REMOTION_ENTRY
 # defaults to /app/remotion/index.ts). Read-only copy of the app's src/remotion.
 COPY src/remotion ./remotion
+# Two pure modules the compositions import by relative path (../lib/...).
+COPY src/lib/personalization.ts src/lib/playbackTypes.ts ./lib/
 
 # Privilege separation (see src/supervisor.ts and the README):
 #   root    - supervisor only: holds the service key, spawns the two below

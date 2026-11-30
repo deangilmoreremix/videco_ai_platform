@@ -228,3 +228,55 @@ export function parseStoredCaptions(value: unknown): StoredCaptions | null {
         items,
     };
 }
+
+/** WebVTT (.vtt) text: the same lines and timings as captionsToSrt. */
+export function captionsToVtt(items: Caption[]): string {
+    const lines = toCaptionLines(items);
+    const ts = (ms: number) => {
+        const t = Math.max(0, Math.floor(ms));
+        const h = Math.floor(t / 3600000);
+        const m = Math.floor((t % 3600000) / 60000);
+        const s = Math.floor((t % 60000) / 1000);
+        const milli = t % 1000;
+        const p = (n: number, w = 2) => String(n).padStart(w, "0");
+        return `${p(h)}:${p(m)}:${p(s)}.${p(milli, 3)}`;
+    };
+    // "-->" inside cue text would end the cue early; escape markup too.
+    const clean = (text: string) =>
+        text
+            // A newline would end the cue; a blank line could start a new one.
+            .replace(/\s*[\r\n\u2028\u2029]+\s*/g, " ")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;");
+    const cues = lines.map(
+        (l, i) =>
+            `${i + 1}\n${ts(l.startMs)} --> ${ts(l.endMs)}\n${clean(l.text)}\n`,
+    );
+    return ["WEBVTT\n", ...cues].join("\n");
+}
+
+/**
+ * The words spoken inside a caption line's time range (for per-word
+ * highlighting). Words are trimmed; empty tokens are dropped.
+ */
+export function captionWordsForLine(
+    items: Caption[],
+    line: CaptionLine,
+): { text: string; startMs: number; endMs: number }[] {
+    if (!items?.length || !line) return [];
+    return items
+        .filter(
+            (c) =>
+                c.startMs >= line.startMs &&
+                c.startMs < line.endMs &&
+                typeof c.text === "string" &&
+                c.text.trim() !== "",
+        )
+        .sort((a, b) => a.startMs - b.startMs)
+        .map((c) => ({
+            text: c.text.trim(),
+            startMs: c.startMs,
+            endMs: c.endMs,
+        }));
+}

@@ -21,6 +21,11 @@ import {
     calculatePersonalizedVideoMetadata,
     type PersonalizedVideoProps,
 } from "./compositions/PersonalizedVideo";
+import {
+    ViewerOverlay,
+    calculateViewerOverlayMetadata,
+    type ViewerOverlayProps,
+} from "./compositions/ViewerOverlay";
 
 const SAMPLE_VIDEO = "https://remotion.media/video.mp4";
 
@@ -47,6 +52,35 @@ const personalizedDefaults: PersonalizedVideoProps = {
     fps: 30,
 };
 
+// Transparent live overlay; the viewer player draws it over the video. The
+// worker would pass durationInFrames (and the video's size) in the props.
+const viewerOverlayDefaults: ViewerOverlayProps = {
+    version: 1,
+    greeting: {
+        template: "Hi |FNAME|!",
+        startSec: 0.5,
+        durationSec: 4,
+        position: "top",
+    },
+    logo: null,
+    stickers: [
+        {
+            id: "wave",
+            lottieUrl: "/lottie/wave.json",
+            startSec: 1,
+            durationSec: 3,
+            position: "bottom-right",
+            sizePct: 18,
+        },
+    ],
+    brand: { primaryColor: "#05405A", textColor: "#ffffff" },
+    personalization: { fname: "Alex" },
+    width: 1280,
+    height: 720,
+    fps: 30,
+    durationInFrames: 300,
+};
+
 export const RemotionRoot: React.FC = () => (
     <>
         <Composition
@@ -68,6 +102,16 @@ export const RemotionRoot: React.FC = () => (
             height={720}
             defaultProps={personalizedDefaults}
             calculateMetadata={calculatePersonalizedVideoMetadata}
+        />
+        <Composition
+            id="ViewerOverlay"
+            component={ViewerOverlay}
+            durationInFrames={300}
+            fps={30}
+            width={1280}
+            height={720}
+            defaultProps={viewerOverlayDefaults}
+            calculateMetadata={calculateViewerOverlayMetadata}
         />
     </>
 );

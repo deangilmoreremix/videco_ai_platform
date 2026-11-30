@@ -8,7 +8,7 @@
  * so the render uses the worker's pinned 4.0.547 packages whether the entry
  * lives in the repo (../src/remotion) or in the image (./remotion).
  */
-import { bundle } from "@remotion/bundler";
+import { bundle, type WebpackConfiguration as WebpackConfig } from "@remotion/bundler";
 import {
     ensureBrowser,
     makeCancelSignal,
@@ -24,6 +24,26 @@ export type RemotionRuntime = {
     serveUrl: string;
     browserExecutable: string | null;
 };
+
+
+/**
+ * Security: resolve "lottie-web" to its light build, which has no expression
+ * engine (the full build evals expressions found in animation JSON). Same
+ * alias as the app's next.config.js.
+ */
+export function lottieLightOverride(c: WebpackConfig, nodeModulesDir: string): WebpackConfig {
+    const light = require.resolve("lottie-web/build/player/lottie_light", { paths: [nodeModulesDir] });
+    const alias = c.resolve?.alias;
+    return {
+        ...c,
+        resolve: {
+            ...c.resolve,
+            alias: Array.isArray(alias)
+                ? [...alias, { name: "lottie-web", alias: light, onlyModule: true }]
+                : { ...(alias ?? {}), "lottie-web$": light },
+        },
+    };
+}
 
 export async function initRemotion(
     config: WorkerConfig["remotion"],
@@ -46,13 +66,13 @@ export async function initRemotion(
         entryPoint: config.entryPoint,
         outDir: opts.outDir,
         enableCaching: false,
-        webpackOverride: (c) => ({
+        webpackOverride: (c) => lottieLightOverride({
             ...c,
             resolve: {
                 ...c.resolve,
                 modules: [config.nodeModulesDir, ...(c.resolve?.modules ?? ["node_modules"])],
             },
-        }),
+        }, config.nodeModulesDir),
     });
     log.info("remotion bundle ready", { entry: config.entryPoint, duration_ms: Date.now() - t0 });
     return { serveUrl, browserExecutable };

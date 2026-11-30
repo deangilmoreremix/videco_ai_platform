@@ -8,5 +8,7 @@
 !worker/scripts/**
 !worker/imagemagick-policy.xml
 !src/remotion/**
+!src/lib/personalization.ts
+!src/lib/playbackTypes.ts
 src/remotion/__tests__
 **/node_modules
