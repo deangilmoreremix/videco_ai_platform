@@ -146,50 +146,6 @@ export const PageAiVideos: React.FC<PagePreviewProps> = ({
             setLoading(false);
         }
     };
-    const _copyEmailToClipboard = (videoUrl: string) => {
-        const gifUrl = (function () {
-            try {
-                const { getGifPreviewUrl } =
-                    // eslint-disable-next-line @typescript-eslint/no-var-requires
-                    require("src/utils/media");
-                return getGifPreviewUrl(videoUrl);
-            } catch (e) {
-                return "/default_thumb.png";
-            }
-        })();
-        const container = document.createElement("div");
-
-        container.innerHTML = `
-             <div style="position: relative; display: inline-block; padding: 15px;">
-                 <a href="${process.env.NEXT_PUBLIC_SITE_URL}/embed/${router.query.id}" style="display: inline-block;">
-                     <img width="360px" src="${gifUrl}" alt="Watch the video" style="display: block;" />
-                     <br />
-                     <span style="display: block; font-family: Arial, sans-serif; font-size: 12px; color: #000; line-height: 1.4;">Watch the video ▶</span>
-                 </a>
-             </div>
-         `;
-        document.body.appendChild(container);
-
-        // Copy the rendered content
-        const range = document.createRange();
-        range.selectNode(container);
-        const selection = window.getSelection();
-        selection.removeAllRanges();
-        selection.addRange(range);
-        document.execCommand("copy");
-
-        // Cleanup
-        document.body.removeChild(container);
-        selection.removeAllRanges();
-
-        toast({
-            title: "E-mail code copied.",
-            description: "You can now paste the code into your e-mail.",
-            status: "success",
-            duration: 1000,
-            isClosable: true,
-        });
-    };
     return (
         <Box
             bg="#ffffff"

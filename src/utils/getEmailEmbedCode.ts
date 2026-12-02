@@ -1,5 +1,6 @@
 // Stack-only: Supabase + Muapi + OpenAI
 // No Cloudinary, no Brevo, no Stripe. Embeds are plain iframe/video tags.
+import { getGifPreviewUrl } from "src/utils/media";
 
 export const emailProvidersList = () => [
     { value: "html", label: "HTML", description: "Plain HTML embed code" },
@@ -26,16 +27,7 @@ export const getEmailEmbedCode = (
     provider: string,
     fname = "",
 ) => {
-    const gifUrl = (function () {
-        try {
-            const { getGifPreviewUrl } =
-                // eslint-disable-next-line @typescript-eslint/no-var-requires
-                require("src/utils/media");
-            return getGifPreviewUrl(preview);
-        } catch (e) {
-            return "/default_thumb.png";
-        }
-    })();
+    const gifUrl = getGifPreviewUrl(preview);
 
     if (provider === "html") {
         return `
@@ -196,16 +188,7 @@ export const getEmailEmbedCodeForSimpleVideos = (
     provider: string,
     fname = "",
 ) => {
-    const gifUrl = (function () {
-        try {
-            const { getGifPreviewUrl } =
-                // eslint-disable-next-line @typescript-eslint/no-var-requires
-                require("src/utils/media");
-            return getGifPreviewUrl(preview);
-        } catch (e) {
-            return "/default_thumb.png";
-        }
-    })();
+    const gifUrl = getGifPreviewUrl(preview);
 
     if (provider === "html") {
         return `

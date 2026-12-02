@@ -42,6 +42,20 @@ describe("getGifPreviewUrl", () => {
         );
     });
 
+    it("puts a path without a bucket in the default bucket", () => {
+        // normalizeMediaUrl only reads the first segment as a bucket when it
+        // has a "-" (bucket names like user-uploads); otherwise user-uploads.
+        expect(getGifPreviewUrl("u1/thumb.png")).toBe(
+            "https://example.supabase.co/storage/v1/object/public/user-uploads/u1/thumb.png",
+        );
+        expect(getGifPreviewUrl("thumb.png")).toBe(
+            "https://example.supabase.co/storage/v1/object/public/user-uploads/thumb.png",
+        );
+        expect(getGifPreviewUrl("my-folder/thumb.png")).toBe(
+            "https://example.supabase.co/storage/v1/object/public/my-folder/thumb.png",
+        );
+    });
+
     it("is idempotent (callers may pass an already resolved URL)", () => {
         const once = getGifPreviewUrl("user-uploads/u1/thumb.gif");
         expect(getGifPreviewUrl(once)).toBe(once);

@@ -942,7 +942,19 @@ export const Player = ({
                     )}
                     <Box display="flex" mt="0" mx={2}>
                         {isVolueClicked && showControls && (
-                            <Box pos="absolute" bottom="30px" right="20px">
+                            <Box
+                                pos="absolute"
+                                bottom="30px"
+                                right="20px"
+                                // Own dark backing: the popup sits above the
+                                // scrim, and a white track vanishes on a
+                                // bright frame.
+                                bg="rgba(0,0,0,.6)"
+                                rounded="md"
+                                px={1.5}
+                                py={2}
+                                data-testid="volume-popup"
+                            >
                                 <Slider
                                     colorScheme="green"
                                     aria-label="Volume"

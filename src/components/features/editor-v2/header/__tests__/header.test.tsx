@@ -63,6 +63,26 @@ describe("editor Header updateBranding", () => {
         expect(mockUpdate).not.toHaveBeenCalled();
     });
 
+    it("does not write a store restored from localStorage, even for this id", async () => {
+        localStorage.setItem(
+            "editor-storage",
+            JSON.stringify({
+                state: {
+                    meta: {
+                        id: "42",
+                        title: "Stale tab",
+                        password_protection: "",
+                    },
+                },
+                version: 0,
+            }),
+        );
+        await act(() => useEditorStore.persist.rehydrate());
+        expect(useEditorStore.getState().meta.title).toBe("Stale tab");
+        await renderHeader();
+        expect(mockUpdate).not.toHaveBeenCalled();
+    });
+
     it("writes this video's meta, with an empty password as null", async () => {
         setMeta({ id: "42", title: "This video" });
         await renderHeader();

@@ -40,16 +40,7 @@ const ShareModal = ({ videoId, preview }: ShareModalProps) => {
         const container = document.createElement("div");
         container.innerHTML = getEmailEmbedCode(
             `${process.env.NEXT_PUBLIC_SITE_URL}/embed/${videoId}`,
-            (function () {
-                try {
-                    const { getGifPreviewUrl } =
-                        // eslint-disable-next-line @typescript-eslint/no-var-requires
-                        require("src/utils/media");
-                    return getGifPreviewUrl(preview);
-                } catch {
-                    return "/default_thumb.png";
-                }
-            })(),
+            preview,
             provider.value,
         );
 

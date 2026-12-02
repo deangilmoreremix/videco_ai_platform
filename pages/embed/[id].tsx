@@ -394,6 +394,7 @@ export async function getServerSideProps({ params }) {
         title: video.name ?? "Videco",
         url: video.locked ? null : video.url ?? null,
         desc: video.locked ? null : video.desc ?? null,
+        preview: video.locked ? null : video.preview ?? null,
     };
     return { props: { videoData } };
 }

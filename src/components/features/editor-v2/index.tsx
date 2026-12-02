@@ -39,6 +39,12 @@ export const Editor: React.FC = () => {
     const [loading, setLoading] = useState(false);
     // Id of the video whose row has finished loading (see getVideoByID).
     const [loadedId, setLoadedId] = useState<string | null>(null);
+    // The last load failed (error or no row); nothing was changed.
+    const [loadError, setLoadError] = useState(false);
+    // Each load is stamped; only the latest one for the current route counts.
+    const latestRequestRef = useRef(0);
+    const routerRef = useRef(router);
+    routerRef.current = router;
     const [pagePreview, setPagePreview] = useState(!!router.query.preview);
     const [pageInsights, setPageInsights] = useState(!!router.query.insights);
     const [pageAiVideos, setPageAiVideos] = useState(!!router.query.aivideos);
@@ -90,48 +96,73 @@ export const Editor: React.FC = () => {
     const getVideoByID = useCallback(async () => {
         const id = router.query.id;
         if (!id) return;
+        const request = ++latestRequestRef.current;
+        // A newer load, or a different route id by the time this one
+        // finishes, makes the result stale: it must not touch any state.
+        const isCurrent = () =>
+            request === latestRequestRef.current &&
+            String(id) === String(routerRef.current.query.id);
         setLoading(true);
-        await supabase
-            .from("videos")
-            .select(
-                "url, name, elements, type, media_status, embed_code, campaign_name, password_protection, meta_data, endCTAlink, remove_logo, endCTAtitle, endCTAtext, brand, secondary_link, desc, primary_link, primary_text, secondary_text, platform, preview",
-            )
-            .match({ id })
-            .then((res) => {
-                setVideoUrl(res.data?.[0]?.url);
-                setCampaignName(res.data?.[0]?.campaign_name);
-                setVideoType(res.data?.[0]?.type);
-                setMediaStatus(res.data?.[0]?.media_status);
-                // Null and a stored "false" both mean no password.
-                const password = res.data?.[0]?.password_protection;
-                setVideoMeta({
-                    id: String(id),
-                    title: res.data?.[0]?.name,
-                    desc: res.data?.[0]?.desc,
-                    embed_code: res.data?.[0]?.embed_code,
-                    platform: res.data?.[0]?.platform,
-                    secondary_link: res.data?.[0]?.secondary_link,
-                    primary_link: res.data?.[0]?.primary_link,
-                    primary_text: res.data?.[0]?.primary_text,
-                    preview: res.data?.[0]?.preview,
-                    secondary_text: res.data?.[0]?.secondary_text,
-                    password_protection:
-                        password && password !== "false" ? password : "",
-                    remove_logo: res.data?.[0]?.remove_logo,
-                    player: {
-                        bg: res.data?.[0]?.meta_data?.player?.bg,
-                        color: res.data?.[0]?.meta_data?.player?.color,
-                    },
-                    endCTAlink: res.data?.[0]?.endCTAlink,
-                    endCTAtitle: res.data?.[0]?.endCTAtitle,
-                    endCTAtext: res.data?.[0]?.endCTAtext,
-                });
-                res.data?.[0]?.elements?.length > 0 &&
-                    setInteractiveElementsFromDB(res.data?.[0]?.elements);
-                setLoadedId(String(id));
-                setLoading(false);
-            });
+        setLoadError(false);
+        let res: { data: any[] | null; error: unknown };
+        try {
+            res = await supabase
+                .from("videos")
+                .select(
+                    "url, name, elements, type, media_status, embed_code, campaign_name, password_protection, meta_data, endCTAlink, remove_logo, endCTAtitle, endCTAtext, brand, secondary_link, desc, primary_link, primary_text, secondary_text, platform, preview",
+                )
+                .match({ id });
+        } catch (error) {
+            res = { data: null, error };
+        }
+        if (!isCurrent()) return;
+        const row = res.error ? undefined : res.data?.[0];
+        if (!row) {
+            // A failed read is not a load: leave meta, elements and loadedId
+            // alone, or Header would save defaults (e.g. wipe the password).
+            setLoadError(true);
+            setLoading(false);
+            return;
+        }
+        setVideoUrl(row.url);
+        setCampaignName(row.campaign_name);
+        setVideoType(row.type);
+        setMediaStatus(row.media_status);
+        // Null and a stored "false" both mean no password.
+        const password = row.password_protection;
+        setVideoMeta({
+            id: String(id),
+            title: row.name,
+            desc: row.desc,
+            embed_code: row.embed_code,
+            platform: row.platform,
+            secondary_link: row.secondary_link,
+            primary_link: row.primary_link,
+            primary_text: row.primary_text,
+            preview: row.preview,
+            secondary_text: row.secondary_text,
+            password_protection:
+                password && password !== "false" ? password : "",
+            remove_logo: row.remove_logo,
+            player: {
+                bg: row.meta_data?.player?.bg,
+                color: row.meta_data?.player?.color,
+            },
+            endCTAlink: row.endCTAlink,
+            endCTAtitle: row.endCTAtitle,
+            endCTAtext: row.endCTAtext,
+        });
+        // Always replace the persisted list, even with [], so another
+        // video's elements are never kept (and later saved) here.
+        setInteractiveElementsFromDB(row.elements ?? []);
+        setLoadedId(String(id));
         setLoading(false);
+    }, [router.query.id]);
+
+    // A new route id is not loaded until its own row arrives.
+    useEffect(() => {
+        setLoadedId(null);
+        setLoadError(false);
     }, [router.query.id]);
 
     // 2026: Auto-poll for Muapi-generated AI clones / personalized videos
@@ -512,6 +543,14 @@ export const Editor: React.FC = () => {
     // this video's row is loaded (the store may hold another video's).
     const videoLoaded =
         !!router.query.id && loadedId === String(router.query.id);
+    const loadFailed = (
+        <Box textAlign="center" mt={rem(140)}>
+            <Text mb={4}>Couldn&apos;t load this video.</Text>
+            <Button onClick={() => getVideoByID()} isLoading={loading}>
+                Retry
+            </Button>
+        </Box>
+    );
 
     return (
         <>
@@ -519,11 +558,15 @@ export const Editor: React.FC = () => {
                 <>
                     {videoUrl ? (
                         <>
-                            <Header
-                                activeItem="page"
-                                campaignName={campaignName}
-                                setCampaignName={setCampaignName}
-                            />
+                            {/* Header saves meta: only once this row loaded
+                                (videoUrl alone can come from realtime). */}
+                            {videoLoaded && (
+                                <Header
+                                    activeItem="page"
+                                    campaignName={campaignName}
+                                    setCampaignName={setCampaignName}
+                                />
+                            )}
                             <PagePreview
                                 mediaStatus={mediaStatus}
                                 videoUrl={videoUrl}
@@ -579,6 +622,8 @@ export const Editor: React.FC = () => {
                             meta={meta}
                         />
                     </>
+                ) : loadError ? (
+                    loadFailed
                 ) : (
                     <Spinner color="green.500" />
                 )
@@ -592,6 +637,8 @@ export const Editor: React.FC = () => {
                             meta={meta}
                         />
                     </>
+                ) : loadError ? (
+                    loadFailed
                 ) : (
                     <Spinner color="green.500" />
                 )
@@ -608,7 +655,7 @@ export const Editor: React.FC = () => {
                     bg="#E6E7EA"
                     height="auto"
                 >
-                    {!router.query.varient && videoUrl && (
+                    {!router.query.varient && videoUrl && videoLoaded && (
                         <Header
                             campaignName={campaignName}
                             activeItem="editor"

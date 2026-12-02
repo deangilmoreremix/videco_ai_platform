@@ -207,13 +207,21 @@ const SettingsContent: React.FC = () => {
 
     // The name is stored on profiles.full_name (onboarding / header).
     useEffect(() => {
+        // Never show the previous user's name, even if their lookup ends last.
+        setProfileName(null);
         if (!user?.id) return;
+        let cancelled = false;
         supabase
             .from("profiles")
             .select("full_name")
             .eq("id", user.id)
             .maybeSingle()
-            .then(({ data }) => setProfileName(data?.full_name || null));
+            .then(({ data }) => {
+                if (!cancelled) setProfileName(data?.full_name || null);
+            });
+        return () => {
+            cancelled = true;
+        };
     }, [user?.id]);
 
     return (
