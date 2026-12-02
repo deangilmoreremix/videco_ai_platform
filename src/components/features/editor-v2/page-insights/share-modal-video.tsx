@@ -29,9 +29,9 @@ interface Provider {
 
 interface ShareModalVideoProps {
     videoId: string;
-    ogURL: string;
+    preview?: string;
 }
-const ShareModalVideo = ({ videoId, ogURL }: ShareModalVideoProps) => {
+const ShareModalVideo = ({ videoId, preview }: ShareModalVideoProps) => {
     const { isOpen, onOpen, onClose } = useDisclosure();
     const [search, setSearch] = useState("");
     const [copiedProvider, setCopiedProvider] = useState<string | null>(null);
@@ -45,7 +45,7 @@ const ShareModalVideo = ({ videoId, ogURL }: ShareModalVideoProps) => {
                     const { getGifPreviewUrl } =
                         // eslint-disable-next-line @typescript-eslint/no-var-requires
                         require("src/utils/media");
-                    return getGifPreviewUrl(ogURL);
+                    return getGifPreviewUrl(preview);
                 } catch {
                     return "/default_thumb.png";
                 }

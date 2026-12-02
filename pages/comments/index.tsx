@@ -16,17 +16,19 @@ import { useSession } from "@supabase/auth-helpers-react";
 import { supabase } from "src/services";
 import { AuthGuard } from "src/hoc/withAuthGuard";
 
+type CommentRow = {
+    id: string;
+    text?: string;
+    user_id?: string;
+    created_at?: string;
+    content?: string;
+    // comments.video_id -> videos is many-to-one, so PostgREST returns one
+    // object (or null), not an array.
+    videos?: { id: any; name: any; url: any } | null;
+};
+
 const CommentsContent: React.FC = () => {
-    const [comments, setComments] = useState<
-        Array<{
-            id: string;
-            text?: string;
-            user_id?: string;
-            created_at?: string;
-            content?: string;
-            videos?: Array<{ id: any; name: any; url: any }>;
-        }>
-    >([]);
+    const [comments, setComments] = useState<CommentRow[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const session = useSession();
@@ -67,7 +69,8 @@ const CommentsContent: React.FC = () => {
                 throw error;
             }
 
-            setComments(data ?? []);
+            // Untyped client: supabase-js guesses an array for the embed.
+            setComments((data ?? []) as unknown as CommentRow[]);
         } catch (err: unknown) {
             console.error("Failed to load comments", err);
             setError(
@@ -144,7 +147,7 @@ const CommentsContent: React.FC = () => {
                                                 fontSize="sm"
                                                 color="gray.500"
                                             >
-                                                {comment.videos?.[0]?.name ||
+                                                {comment.videos?.name ||
                                                     "Unknown video"}
                                             </Text>
                                             <Text mt={2}>

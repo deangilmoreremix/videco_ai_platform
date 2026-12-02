@@ -72,6 +72,7 @@ const SettingsContent: React.FC = () => {
     const [show, setShow] = React.useState(false);
     const [key, setKey] = React.useState("");
     const [apiKeyLoading, setApiKeyLoading] = React.useState(false);
+    const [profileName, setProfileName] = React.useState<string | null>(null);
     const handleAPIKeyClick = async () => {
         if (!user?.id) {
             toast({
@@ -203,6 +204,17 @@ const SettingsContent: React.FC = () => {
         plan();
         getFullTeamMembers();
     }, [session, user]);
+
+    // The name is stored on profiles.full_name (onboarding / header).
+    useEffect(() => {
+        if (!user?.id) return;
+        supabase
+            .from("profiles")
+            .select("full_name")
+            .eq("id", user.id)
+            .maybeSingle()
+            .then(({ data }) => setProfileName(data?.full_name || null));
+    }, [user?.id]);
 
     return (
         <>
@@ -338,8 +350,11 @@ const SettingsContent: React.FC = () => {
                                                     Name
                                                 </Heading>
                                                 <Text pt="2" fontSize="sm">
-                                                    {user?.user_metadata
-                                                        ?.name ??
+                                                    {profileName ??
+                                                        user?.user_metadata
+                                                            ?.full_name ??
+                                                        user?.user_metadata
+                                                            ?.name ??
                                                         "Not provided"}
                                                 </Text>
                                             </Box>

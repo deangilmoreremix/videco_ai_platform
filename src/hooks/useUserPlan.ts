@@ -1,4 +1,5 @@
 import { useSession } from "@supabase/auth-helpers-react";
+import { useCallback } from "react";
 import { supabase } from "src/services";
 
 export interface PlanRow {
@@ -42,15 +43,19 @@ export function useUserPlan() {
             return undefined;
         }
     };
-    const currentUserPlan = async (): Promise<PlanRow | undefined> => {
-        if (!user?.id) {
+    const userId = user?.id;
+    // Memoized: pages list it as an effect dependency.
+    const currentUserPlan = useCallback(async (): Promise<
+        PlanRow | undefined
+    > => {
+        if (!userId) {
             return undefined;
         }
         try {
             const { data, error } = await supabase
                 .from("plan")
                 .select()
-                .eq("user_id", user.id)
+                .eq("user_id", userId)
                 .maybeSingle();
 
             if (error || !data) {
@@ -62,7 +67,7 @@ export function useUserPlan() {
             console.error("Error fetching current plan", error);
             return undefined;
         }
-    };
+    }, [userId]);
 
     return {
         getPlan,

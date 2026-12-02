@@ -22,7 +22,7 @@ const woodpecker = mailchimp;
 
 export const getEmailEmbedCode = (
     url: string,
-    og_url: string,
+    preview: string,
     provider: string,
     fname = "",
 ) => {
@@ -31,7 +31,7 @@ export const getEmailEmbedCode = (
             const { getGifPreviewUrl } =
                 // eslint-disable-next-line @typescript-eslint/no-var-requires
                 require("src/utils/media");
-            return getGifPreviewUrl(og_url);
+            return getGifPreviewUrl(preview);
         } catch (e) {
             return "/default_thumb.png";
         }
@@ -192,7 +192,7 @@ export const getEmailEmbedCode = (
 
 export const getEmailEmbedCodeForSimpleVideos = (
     url: string,
-    og_url: string,
+    preview: string,
     provider: string,
     fname = "",
 ) => {
@@ -201,7 +201,7 @@ export const getEmailEmbedCodeForSimpleVideos = (
             const { getGifPreviewUrl } =
                 // eslint-disable-next-line @typescript-eslint/no-var-requires
                 require("src/utils/media");
-            return getGifPreviewUrl(og_url);
+            return getGifPreviewUrl(preview);
         } catch (e) {
             return "/default_thumb.png";
         }

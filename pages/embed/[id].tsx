@@ -167,7 +167,7 @@ const Edit: React.FC<{ videoData: any }> = ({ videoData }) => {
                                 getGifPreviewUrl,
                                 // eslint-disable-next-line @typescript-eslint/no-var-requires
                             } = require("src/utils/media");
-                            return getGifPreviewUrl(videoData.url);
+                            return getGifPreviewUrl(videoData.preview);
                         } catch (e) {
                             return "/default_thumb.png";
                         }

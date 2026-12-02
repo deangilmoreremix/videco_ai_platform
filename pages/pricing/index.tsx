@@ -13,10 +13,9 @@ import {
     Center,
 } from "@chakra-ui/react";
 import { Sidebar } from "@components/common/sidebar";
-import { useSession } from "@supabase/auth-helpers-react";
+import { useSessionContext } from "@supabase/auth-helpers-react";
 import { useUserPlan } from "src/hooks/useUserPlan";
-import { plans, isPlanAtLeast, PlanName } from "src/utils/plans";
-import { AuthGuard } from "src/hoc/withAuthGuard";
+import { plans, isCurrentPlan, PlanName } from "src/utils/plans";
 const PlanCard = ({
     plan,
     isCurrentPlan,
@@ -49,12 +48,19 @@ const PlanCard = ({
     </Card>
 );
 
+const NoSidebar = ({ children }: { children: React.ReactNode }) => (
+    <>{children}</>
+);
+
 const PricingContent: React.FC = () => {
     const [plan, setPlan] = React.useState<PlanName | null>(null);
     const [loading, setLoading] = React.useState(true);
-    const session = useSession();
+    // Public page: signed-out visitors see the plans without the app sidebar
+    // (the sidebar loads the user's plan, workspaces and videos).
+    const { session, isLoading: sessionLoading } = useSessionContext();
     const { currentUserPlan } = useUserPlan();
     const user = session?.user;
+    const Layout = session ? Sidebar : NoSidebar;
     useEffect(() => {
         const loadPlan = async () => {
             try {
@@ -69,15 +75,17 @@ const PricingContent: React.FC = () => {
             }
         };
 
+        if (sessionLoading) return;
         if (user?.id) {
             loadPlan();
         } else {
+            setPlan(null);
             setLoading(false);
         }
-    }, [user, currentUserPlan]);
+    }, [sessionLoading, user?.id, currentUserPlan]);
 
     return (
-        <Sidebar>
+        <Layout>
             <Box mt={0} h="full" bg="white">
                 <Flex direction="column" align="center" w="full" py={10}>
                     <Box textAlign="center" mb={10} px={4}>
@@ -111,24 +119,18 @@ const PricingContent: React.FC = () => {
                                 <PlanCard
                                     key={planItem.name}
                                     plan={planItem}
-                                    isCurrentPlan={
-                                        !!plan &&
-                                        isPlanAtLeast(plan, planItem.plan_name)
-                                    }
+                                    isCurrentPlan={isCurrentPlan(
+                                        plan,
+                                        planItem.plan_name,
+                                    )}
                                 />
                             ))}
                         </HStack>
                     )}
                 </Flex>
             </Box>
-        </Sidebar>
+        </Layout>
     );
 };
 
-const PricingWithAuth: React.FC = () => (
-    <AuthGuard>
-        <PricingContent />
-    </AuthGuard>
-);
-
-export default PricingWithAuth;
+export default PricingContent;

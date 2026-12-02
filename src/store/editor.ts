@@ -7,6 +7,8 @@ export type Video = {
     seek: number;
 };
 export type VideoInfo = {
+    /** Id of the video this meta was loaded for. */
+    id?: string | number;
     title?: string;
     platform?: string;
     embed_code?: string;

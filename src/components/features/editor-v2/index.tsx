@@ -37,6 +37,8 @@ export const Editor: React.FC = () => {
     const { workspace } = useWorkspaces();
     const [mediaStatus, setMediaStatus] = useState("");
     const [loading, setLoading] = useState(false);
+    // Id of the video whose row has finished loading (see getVideoByID).
+    const [loadedId, setLoadedId] = useState<string | null>(null);
     const [pagePreview, setPagePreview] = useState(!!router.query.preview);
     const [pageInsights, setPageInsights] = useState(!!router.query.insights);
     const [pageAiVideos, setPageAiVideos] = useState(!!router.query.aivideos);
@@ -86,44 +88,51 @@ export const Editor: React.FC = () => {
     }, [user]);
 
     const getVideoByID = useCallback(async () => {
+        const id = router.query.id;
+        if (!id) return;
         setLoading(true);
         await supabase
             .from("videos")
             .select(
                 "url, name, elements, type, media_status, embed_code, campaign_name, password_protection, meta_data, endCTAlink, remove_logo, endCTAtitle, endCTAtext, brand, secondary_link, desc, primary_link, primary_text, secondary_text, platform, preview",
             )
-            .match({ id: router.query.id })
+            .match({ id })
             .then((res) => {
-                setVideoUrl(res.data?.[0].url);
-                setCampaignName(res.data?.[0].campaign_name);
-                setVideoType(res.data?.[0].type);
-                setMediaStatus(res.data?.[0].media_status);
+                setVideoUrl(res.data?.[0]?.url);
+                setCampaignName(res.data?.[0]?.campaign_name);
+                setVideoType(res.data?.[0]?.type);
+                setMediaStatus(res.data?.[0]?.media_status);
+                // Null and a stored "false" both mean no password.
+                const password = res.data?.[0]?.password_protection;
                 setVideoMeta({
-                    title: res.data?.[0].name,
-                    desc: res.data?.[0].desc,
-                    embed_code: res.data?.[0].embed_code,
-                    platform: res.data?.[0].platform,
+                    id: String(id),
+                    title: res.data?.[0]?.name,
+                    desc: res.data?.[0]?.desc,
+                    embed_code: res.data?.[0]?.embed_code,
+                    platform: res.data?.[0]?.platform,
                     secondary_link: res.data?.[0]?.secondary_link,
                     primary_link: res.data?.[0]?.primary_link,
                     primary_text: res.data?.[0]?.primary_text,
                     preview: res.data?.[0]?.preview,
                     secondary_text: res.data?.[0]?.secondary_text,
-                    password_protection: res.data?.[0]?.password_protection,
+                    password_protection:
+                        password && password !== "false" ? password : "",
                     remove_logo: res.data?.[0]?.remove_logo,
                     player: {
-                        bg: res.data?.[0].meta_data?.player?.bg,
-                        color: res.data?.[0].meta_data?.player?.color,
+                        bg: res.data?.[0]?.meta_data?.player?.bg,
+                        color: res.data?.[0]?.meta_data?.player?.color,
                     },
                     endCTAlink: res.data?.[0]?.endCTAlink,
                     endCTAtitle: res.data?.[0]?.endCTAtitle,
                     endCTAtext: res.data?.[0]?.endCTAtext,
                 });
-                res.data?.[0].elements?.length > 0 &&
-                    setInteractiveElementsFromDB(res.data?.[0].elements);
+                res.data?.[0]?.elements?.length > 0 &&
+                    setInteractiveElementsFromDB(res.data?.[0]?.elements);
+                setLoadedId(String(id));
                 setLoading(false);
             });
         setLoading(false);
-    }, []);
+    }, [router.query.id]);
 
     // 2026: Auto-poll for Muapi-generated AI clones / personalized videos
     useEffect(() => {
@@ -286,6 +295,9 @@ export const Editor: React.FC = () => {
     //Updating the db when a new element added or updated
     useEffect(() => {
         if (interactiveElements?.length === 0) return;
+        // The element list is persisted in localStorage and isn't keyed by
+        // video: never write it until this video's own row has loaded.
+        if (!router.query.id || loadedId !== String(router.query.id)) return;
         const updateDb = async () => {
             try {
                 await supabase
@@ -357,16 +369,6 @@ export const Editor: React.FC = () => {
                 user_id: user?.id,
                 status: "draft",
                 url: videoOnboardReady.url,
-                preview: (function () {
-                    try {
-                        const { getGifPreviewUrl } =
-                            // eslint-disable-next-line @typescript-eslint/no-var-requires
-                            require("src/utils/media");
-                        return getGifPreviewUrl(videoOnboardReady.url);
-                    } catch (e) {
-                        return "/default_thumb.png";
-                    }
-                })(),
                 platform: videoOnboardReady?.platform ?? "videco",
                 name: videoOnboardReady.name,
                 meta_data: { type: ".mp4" },
@@ -506,6 +508,11 @@ export const Editor: React.FC = () => {
         }
     }, []);
 
+    // The aivideos / insights pages show and save `meta`, so they wait until
+    // this video's row is loaded (the store may hold another video's).
+    const videoLoaded =
+        !!router.query.id && loadedId === String(router.query.id);
+
     return (
         <>
             {pagePreview ? (
@@ -563,23 +570,31 @@ export const Editor: React.FC = () => {
                     )}
                 </>
             ) : pageAiVideos ? (
-                <>
-                    <Header activeItem="aivideos" />
-                    <PageAiVideos
-                        videoUrl={videoUrl}
-                        videoType={videoType}
-                        meta={meta}
-                    />
-                </>
+                videoLoaded ? (
+                    <>
+                        <Header activeItem="aivideos" />
+                        <PageAiVideos
+                            videoUrl={videoUrl}
+                            videoType={videoType}
+                            meta={meta}
+                        />
+                    </>
+                ) : (
+                    <Spinner color="green.500" />
+                )
             ) : pageInsights ? (
-                <>
-                    <Header activeItem="insights" />
-                    <PageInsights
-                        videoUrl={videoUrl}
-                        videoType={videoType}
-                        meta={meta}
-                    />
-                </>
+                videoLoaded ? (
+                    <>
+                        <Header activeItem="insights" />
+                        <PageInsights
+                            videoUrl={videoUrl}
+                            videoType={videoType}
+                            meta={meta}
+                        />
+                    </>
+                ) : (
+                    <Spinner color="green.500" />
+                )
             ) : (
                 <Grid
                     p={0}
