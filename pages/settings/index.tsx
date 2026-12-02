@@ -72,7 +72,14 @@ const SettingsContent: React.FC = () => {
     const [show, setShow] = React.useState(false);
     const [key, setKey] = React.useState("");
     const [apiKeyLoading, setApiKeyLoading] = React.useState(false);
-    const [profileName, setProfileName] = React.useState<string | null>(null);
+    // The name is stored with the user it belongs to, so a previous user's
+    // name is never shown, not even for the one render before the effect.
+    const [profile, setProfile] = React.useState<{
+        userId: string;
+        name: string | null;
+    } | null>(null);
+    const profileName =
+        profile && profile.userId === user?.id ? profile.name : null;
     const handleAPIKeyClick = async () => {
         if (!user?.id) {
             toast({
@@ -208,16 +215,18 @@ const SettingsContent: React.FC = () => {
     // The name is stored on profiles.full_name (onboarding / header).
     useEffect(() => {
         // Never show the previous user's name, even if their lookup ends last.
-        setProfileName(null);
+        setProfile(null);
         if (!user?.id) return;
+        const userId = user.id;
         let cancelled = false;
         supabase
             .from("profiles")
             .select("full_name")
-            .eq("id", user.id)
+            .eq("id", userId)
             .maybeSingle()
             .then(({ data }) => {
-                if (!cancelled) setProfileName(data?.full_name || null);
+                if (!cancelled)
+                    setProfile({ userId, name: data?.full_name || null });
             });
         return () => {
             cancelled = true;
