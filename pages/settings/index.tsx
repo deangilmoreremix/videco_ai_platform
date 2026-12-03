@@ -72,6 +72,14 @@ const SettingsContent: React.FC = () => {
     const [show, setShow] = React.useState(false);
     const [key, setKey] = React.useState("");
     const [apiKeyLoading, setApiKeyLoading] = React.useState(false);
+    // The name is stored with the user it belongs to, so a previous user's
+    // name is never shown, not even for the one render before the effect.
+    const [profile, setProfile] = React.useState<{
+        userId: string;
+        name: string | null;
+    } | null>(null);
+    const profileName =
+        profile && profile.userId === user?.id ? profile.name : null;
     const handleAPIKeyClick = async () => {
         if (!user?.id) {
             toast({
@@ -203,6 +211,27 @@ const SettingsContent: React.FC = () => {
         plan();
         getFullTeamMembers();
     }, [session, user]);
+
+    // The name is stored on profiles.full_name (onboarding / header).
+    useEffect(() => {
+        // Never show the previous user's name, even if their lookup ends last.
+        setProfile(null);
+        if (!user?.id) return;
+        const userId = user.id;
+        let cancelled = false;
+        supabase
+            .from("profiles")
+            .select("full_name")
+            .eq("id", userId)
+            .maybeSingle()
+            .then(({ data }) => {
+                if (!cancelled)
+                    setProfile({ userId, name: data?.full_name || null });
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [user?.id]);
 
     return (
         <>
@@ -338,8 +367,11 @@ const SettingsContent: React.FC = () => {
                                                     Name
                                                 </Heading>
                                                 <Text pt="2" fontSize="sm">
-                                                    {user?.user_metadata
-                                                        ?.name ??
+                                                    {profileName ??
+                                                        user?.user_metadata
+                                                            ?.full_name ??
+                                                        user?.user_metadata
+                                                            ?.name ??
                                                         "Not provided"}
                                                 </Text>
                                             </Box>

@@ -93,3 +93,13 @@ export const isPlanAtLeast = (current: string, target: PlanName): boolean => {
     const targetIndex = order.indexOf(target);
     return currentIndex >= targetIndex;
 };
+
+/** "growth_month" / "growth_year" -> "growth". */
+export const basePlanName = (name?: string | null): string =>
+    (name ?? "").replace(/_(month|year)$/, "");
+
+/** Whether `planName` is the user's plan (exact match, billing period ignored). */
+export const isCurrentPlan = (
+    userPlan: string | null | undefined,
+    planName: string,
+): boolean => !!userPlan && basePlanName(userPlan) === basePlanName(planName);

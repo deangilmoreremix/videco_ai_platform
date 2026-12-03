@@ -119,8 +119,8 @@ export const PageInsights: React.FC<PageInsightsProps> = ({
         };
         const uniqueLeads = new Set<string>();
 
-        const leads = processedVideoData?.[0].analytics
-            .filter((item) => item.data.lead)
+        const leads = (processedVideoData?.[0]?.analytics ?? [])
+            .filter((item) => item.data?.lead)
             .filter((item) => {
                 const key = `${item.data.lead}-${item.event}`;
                 if (uniqueLeads.has(key)) return false;

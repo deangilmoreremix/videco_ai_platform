@@ -29,9 +29,9 @@ interface Provider {
 
 interface ShareModalProps {
     videoId: string;
-    ogURL: string;
+    preview?: string;
 }
-const ShareModal = ({ videoId, ogURL }: ShareModalProps) => {
+const ShareModal = ({ videoId, preview }: ShareModalProps) => {
     const { isOpen, onOpen, onClose } = useDisclosure();
     const [search, setSearch] = useState("");
     const [copiedProvider, setCopiedProvider] = useState<string | null>(null);
@@ -40,16 +40,7 @@ const ShareModal = ({ videoId, ogURL }: ShareModalProps) => {
         const container = document.createElement("div");
         container.innerHTML = getEmailEmbedCode(
             `${process.env.NEXT_PUBLIC_SITE_URL}/embed/${videoId}`,
-            (function () {
-                try {
-                    const { getGifPreviewUrl } =
-                        // eslint-disable-next-line @typescript-eslint/no-var-requires
-                        require("src/utils/media");
-                    return getGifPreviewUrl(ogURL);
-                } catch {
-                    return "/default_thumb.png";
-                }
-            })(),
+            preview,
             provider.value,
         );
 

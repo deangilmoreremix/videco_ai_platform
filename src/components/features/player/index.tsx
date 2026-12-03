@@ -108,7 +108,14 @@ type PlayerTypes = {
     title?: string;
     /** Artwork for the lock screen; defaults to `preview`. */
     poster?: string;
+    /** Owner's player colors. When given (even null), the editor store's
+     * `meta.player` is ignored, so a viewer's stale store can't leak in. */
+    playerColors?: { bg?: string | null; color?: string | null } | null;
 };
+
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+const validHex = (value: unknown): string | undefined =>
+    typeof value === "string" && HEX_COLOR.test(value) ? value : undefined;
 
 const clamp = (v: number, lo: number, hi: number) =>
     Math.max(lo, Math.min(hi, v));
@@ -138,6 +145,7 @@ export const Player = ({
     evenVolume = true,
     title,
     poster,
+    playerColors,
 }: PlayerTypes) => {
     const storedCaptions = useMemo(
         () => parseStoredCaptions(captions),
@@ -183,6 +191,9 @@ export const Player = ({
     const previewShown = useRef(!!preview);
 
     const { updateInteractiveElements, meta, video } = useEditorStore();
+    const playerBg = validHex(
+        (playerColors !== undefined ? playerColors : meta.player)?.bg,
+    );
     const { updateClickAnalytics } = useAnalytics();
 
     const constraintsRef = useRef<HTMLDivElement>(null);
@@ -715,7 +726,9 @@ export const Player = ({
                     transform="translate(-50%, -0%)"
                     bottom="0"
                     rounded="2xl"
-                    background={"rgb(0 0 0 / 5%)"}
+                    background={
+                        "linear-gradient(to top, rgba(0,0,0,.75), rgba(0,0,0,.35))"
+                    }
                     opacity={showControls ? 0.9 : 0}
                     visibility={showControls ? "visible" : "hidden"}
                     transition={
@@ -813,9 +826,12 @@ export const Player = ({
                             }}
                         >
                             <SliderTrack
-                                bg={addOpacityToHexColor(meta.player?.bg, 0.4)}
+                                bg={addOpacityToHexColor(
+                                    playerBg ?? "#ffffff",
+                                    0.4,
+                                )}
                             >
-                                <SliderFilledTrack bg={meta.player?.bg} />
+                                <SliderFilledTrack bg={playerBg ?? "white"} />
                             </SliderTrack>
                             <SliderThumb boxSize={4}>
                                 <Box as={FiCircle} />
@@ -926,7 +942,19 @@ export const Player = ({
                     )}
                     <Box display="flex" mt="0" mx={2}>
                         {isVolueClicked && showControls && (
-                            <Box pos="absolute" bottom="30px" right="20px">
+                            <Box
+                                pos="absolute"
+                                bottom="30px"
+                                right="20px"
+                                // Own dark backing: the popup sits above the
+                                // scrim, and a white track vanishes on a
+                                // bright frame.
+                                bg="rgba(0,0,0,.6)"
+                                rounded="md"
+                                px={1.5}
+                                py={2}
+                                data-testid="volume-popup"
+                            >
                                 <Slider
                                     colorScheme="green"
                                     aria-label="Volume"
@@ -944,12 +972,12 @@ export const Player = ({
                                 >
                                     <SliderTrack
                                         bg={addOpacityToHexColor(
-                                            meta.player?.bg,
+                                            playerBg ?? "#ffffff",
                                             0.4,
                                         )}
                                     >
                                         <SliderFilledTrack
-                                            bg={meta.player?.bg}
+                                            bg={playerBg ?? "white"}
                                         />
                                     </SliderTrack>
                                     <SliderThumb />

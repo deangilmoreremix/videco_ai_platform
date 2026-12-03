@@ -319,6 +319,8 @@ export type PublicVideo = {
     overlay?: unknown;
     /** Default for the viewer's "Even volume" toggle. */
     even_volume?: boolean | null;
+    /** Owner's player colours (meta_data.player; 20261204). */
+    player?: { bg?: string | null; color?: string | null } | null;
     brand_kit?: {
         primary_color?: string;
         secondary_color?: string;

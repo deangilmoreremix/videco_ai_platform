@@ -27,7 +27,13 @@ interface Provider {
     fileType?: string;
 }
 
-const ShareModal = ({ videoId, ogURL }: { videoId: string; ogURL: string }) => {
+const ShareModal = ({
+    videoId,
+    preview,
+}: {
+    videoId: string;
+    preview?: string;
+}) => {
     const { isOpen, onOpen, onClose } = useDisclosure();
     const [copiedProvider, setCopiedProvider] = useState<null | string>(null);
     const [search, setSearch] = useState("");
@@ -36,13 +42,7 @@ const ShareModal = ({ videoId, ogURL }: { videoId: string; ogURL: string }) => {
         const container = document.createElement("div");
         container.innerHTML = getEmailEmbedCode(
             `${process.env.NEXT_PUBLIC_SITE_URL}/embed/${videoId}`,
-            `${ogURL
-                .split("/")
-                .pop()
-                ?.replace(".mp4", ".gif")
-                ?.replace(".mov", ".gif")
-                ?.replace(".m3u8", ".gif")
-                ?.replace(".webm", ".gif")}`,
+            preview,
             provider.value,
         );
 
@@ -50,13 +50,7 @@ const ShareModal = ({ videoId, ogURL }: { videoId: string; ogURL: string }) => {
             navigator.clipboard.writeText(
                 getEmailEmbedCode(
                     `${process.env.NEXT_PUBLIC_SITE_URL}/embed/${videoId}`,
-                    `${ogURL
-                        .split("/")
-                        .pop()
-                        ?.replace(".mp4", ".gif")
-                        ?.replace(".mov", ".gif")
-                        ?.replace(".m3u8", ".gif")
-                        ?.replace(".webm", ".gif")}`,
+                    preview,
                     provider.value,
                 ),
             );

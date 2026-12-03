@@ -27,6 +27,7 @@ import {
     getPublicAiVideoUrl,
     getPublicVideo,
     trackVideoEvent,
+    type PublicVideo,
 } from "src/services";
 import { parseChapters } from "src/lib/chapters";
 import { cleanPersonalization } from "src/lib/personalization";
@@ -66,6 +67,7 @@ const Edit: React.FC = () => {
         chapters: [] as Chapter[],
         overlay: null as ViewerOverlayConfig | null,
         even_volume: true,
+        player: null as PublicVideo["player"],
     });
     const [playing, setPlaying] = useState(false);
     const [input, setInput] = useState("");
@@ -154,6 +156,7 @@ const Edit: React.FC = () => {
                 chapters: parseChapters(video.chapters),
                 overlay: sanitizeViewerOverlayConfig(video.overlay),
                 even_volume: video.even_volume ?? true,
+                player: video.player ?? null,
             }));
             setInteractiveElements((video.elements as never[]) ?? []);
         },
@@ -253,6 +256,7 @@ const Edit: React.FC = () => {
                         overlay={videoRest.overlay}
                         personalization={personalization}
                         evenVolume={videoRest.even_volume}
+                        playerColors={videoRest.player}
                         playerRef={playerRef}
                         playing={playing}
                         endCTA={{

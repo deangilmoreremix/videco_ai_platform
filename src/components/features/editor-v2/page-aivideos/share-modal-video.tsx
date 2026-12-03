@@ -29,10 +29,10 @@ interface Provider {
 
 const ShareModalVideo = ({
     videoId,
-    ogURL,
+    preview,
 }: {
     videoId: string;
-    ogURL: string;
+    preview?: string;
 }) => {
     const { isOpen, onOpen, onClose } = useDisclosure();
     const [copiedProvider, setCopiedProvider] = useState<null | string>(null);
@@ -42,16 +42,7 @@ const ShareModalVideo = ({
         const container = document.createElement("div");
         container.innerHTML = getEmailEmbedCodeForSimpleVideos(
             `${process.env.NEXT_PUBLIC_SITE_URL}/embed/${videoId}`,
-            (function () {
-                try {
-                    const { getGifPreviewUrl } =
-                        // eslint-disable-next-line @typescript-eslint/no-var-requires
-                        require("src/utils/media");
-                    return getGifPreviewUrl(ogURL);
-                } catch (e) {
-                    return "/default_thumb.png";
-                }
-            })(),
+            preview,
             provider.value,
         );
 
