@@ -21,13 +21,22 @@ const mailchimp = `<div style="position: relative; display: inline-block; paddin
 
 const woodpecker = mailchimp;
 
+// The preview URL comes from the database: escape it for an HTML attribute.
+const escapeAttr = (value: string) =>
+    value
+        .replace(/&/g, "&amp;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+
 export const getEmailEmbedCode = (
     url: string,
     preview: string,
     provider: string,
     fname = "",
 ) => {
-    const gifUrl = getGifPreviewUrl(preview);
+    const gifUrl = escapeAttr(getGifPreviewUrl(preview));
 
     if (provider === "html") {
         return `
@@ -188,7 +197,7 @@ export const getEmailEmbedCodeForSimpleVideos = (
     provider: string,
     fname = "",
 ) => {
-    const gifUrl = getGifPreviewUrl(preview);
+    const gifUrl = escapeAttr(getGifPreviewUrl(preview));
 
     if (provider === "html") {
         return `

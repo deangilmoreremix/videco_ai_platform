@@ -64,9 +64,17 @@ jest.mock("../page-aivideos", () => ({
     ),
 }));
 jest.mock("../page-insights", () => ({ PageInsights: () => null }));
-jest.mock("../page-preview", () => ({ PagePreview: () => null }));
+jest.mock("../page-preview", () => ({
+    PagePreview: ({ videoUrl }: { videoUrl: string }) => (
+        <div data-testid="page-preview">{videoUrl}</div>
+    ),
+}));
 // The real player lazy-loads react-player, which jest can't run.
-jest.mock("../../player", () => ({ Player: () => null }));
+jest.mock("../../player", () => ({
+    Player: ({ videoUrl }: { videoUrl: string }) => (
+        <div data-testid="player">{videoUrl}</div>
+    ),
+}));
 jest.mock("../upload", () => ({
     Upload: () => <div data-testid="upload" />,
 }));
@@ -189,5 +197,48 @@ describe("Editor video load", () => {
         await finish("42", { data: [row()], error: null });
         expect(screen.queryByText("Couldn't load this video.")).toBeNull();
         expect(screen.getByTestId("header")).toBeTruthy();
+    });
+
+    it.each([
+        ["landing-page", { preview: "true" }, "page-preview"],
+        ["editor", {}, "player"],
+    ])(
+        "the %s view never shows the previous video while another loads or fails",
+        async (_, extra, testId) => {
+            mockRouter.query = { id: "7", ...extra };
+            const view = renderEditor();
+            await finish("7", {
+                data: [row({ url: "https://x/seven.mp4" })],
+                error: null,
+            });
+            expect(screen.getByTestId(testId).textContent).toBe(
+                "https://x/seven.mp4",
+            );
+
+            mockRouter.query = { id: "42", ...extra };
+            view.rerender(
+                <ChakraProvider>
+                    <Editor />
+                </ChakraProvider>,
+            );
+            // Loading 42: nothing of 7 is on screen.
+            expect(screen.queryByTestId(testId)).toBeNull();
+
+            await finish("42", { data: null, error: { message: "network" } });
+            expect(screen.getByText("Couldn't load this video.")).toBeTruthy();
+            expect(screen.queryByTestId(testId)).toBeNull();
+            expect(screen.queryByTestId("header")).toBeNull();
+        },
+    );
+
+    it("ignores a load that finishes after the editor unmounted", async () => {
+        const element = { id: "late", name: "Late button" } as never;
+        const view = renderEditor();
+        view.unmount();
+        await finish("42", {
+            data: [row({ elements: [element] })],
+            error: null,
+        });
+        expect(useEditorStore.getState().interactiveElements).toEqual([]);
     });
 });

@@ -159,6 +159,15 @@ export const Editor: React.FC = () => {
         setLoading(false);
     }, [router.query.id]);
 
+    // Invalidate in-flight loads on unmount, so a late response can't write
+    // another video's data into the shared store.
+    useEffect(
+        () => () => {
+            latestRequestRef.current++;
+        },
+        [],
+    );
+
     // A new route id is not loaded until its own row arrives.
     useEffect(() => {
         setLoadedId(null);
@@ -543,6 +552,10 @@ export const Editor: React.FC = () => {
     // this video's row is loaded (the store may hold another video's).
     const videoLoaded =
         !!router.query.id && loadedId === String(router.query.id);
+    // videoUrl outlives a route change, so an existing video's content waits
+    // for its own row; with no id (a new upload) videoUrl alone is enough.
+    const ownsVideo = !router.query.id || videoLoaded;
+    const showVideo = !!videoUrl && ownsVideo;
     const loadFailed = (
         <Box textAlign="center" mt={rem(140)}>
             <Text mb={4}>Couldn&apos;t load this video.</Text>
@@ -556,7 +569,7 @@ export const Editor: React.FC = () => {
         <>
             {pagePreview ? (
                 <>
-                    {videoUrl ? (
+                    {showVideo ? (
                         <>
                             {/* Header saves meta: only once this row loaded
                                 (videoUrl alone can come from realtime). */}
@@ -683,7 +696,7 @@ export const Editor: React.FC = () => {
                             overflow="hidden"
                             height="84vh"
                         >
-                            <ElementsLog />
+                            {ownsVideo && <ElementsLog />}
                         </Box>
                     </GridItem>
                     <GridItem
@@ -694,10 +707,10 @@ export const Editor: React.FC = () => {
                         paddingTop="42px"
                         mr={4}
                     >
-                        {!router.query.varient && videoUrl && (
+                        {!router.query.varient && showVideo && (
                             <NewElements onSettingsActive={addANewElement} />
                         )}
-                        {!router.query.varient && videoUrl ? (
+                        {!router.query.varient && showVideo ? (
                             <Box
                                 justifyContent="flex-start"
                                 display="flex"
