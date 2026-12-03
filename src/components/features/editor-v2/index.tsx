@@ -572,6 +572,10 @@ export const Editor: React.FC = () => {
                                 videoUrl={videoUrl}
                             />
                         </>
+                    ) : loadError ? (
+                        // A failed read isn't an incomplete campaign: offer a
+                        // retry, not "continue" or "delete".
+                        loadFailed
                     ) : loading ? (
                         <Spinner color="green.500" />
                     ) : (
@@ -735,6 +739,10 @@ export const Editor: React.FC = () => {
                                     setVideo={setVideo}
                                 />
                             </Box>
+                        ) : router.query.id && loadError ? (
+                            // An existing video failed to load: never offer
+                            // to upload a new file into it.
+                            loadFailed
                         ) : (
                             <Upload
                                 isReady={videoOnboardReady.ready}

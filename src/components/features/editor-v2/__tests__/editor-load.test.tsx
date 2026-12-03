@@ -65,6 +65,11 @@ jest.mock("../page-aivideos", () => ({
 }));
 jest.mock("../page-insights", () => ({ PageInsights: () => null }));
 jest.mock("../page-preview", () => ({ PagePreview: () => null }));
+// The real player lazy-loads react-player, which jest can't run.
+jest.mock("../../player", () => ({ Player: () => null }));
+jest.mock("../upload", () => ({
+    Upload: () => <div data-testid="upload" />,
+}));
 
 import { Editor } from "..";
 import { useEditorStore } from "src/store/editor";
@@ -162,5 +167,27 @@ describe("Editor video load", () => {
         expect(mockUpdate).not.toHaveBeenCalledWith(
             expect.objectContaining({ elements: expect.anything() }),
         );
+    });
+
+    it("the landing-page view offers a retry, not 'campaign incomplete'", async () => {
+        mockRouter.query = { id: "42", preview: "true" };
+        renderEditor();
+        await finish("42", { data: null, error: { message: "network" } });
+        expect(screen.getByText("Couldn't load this video.")).toBeTruthy();
+        expect(screen.queryByText(/This campaign is incomplete/)).toBeNull();
+        expect(mockUpdate).not.toHaveBeenCalled();
+    });
+
+    it("the editor view never offers an upload for a video that failed to load", async () => {
+        mockRouter.query = { id: "42" };
+        renderEditor();
+        await finish("42", { data: null, error: { message: "network" } });
+        expect(screen.getByText("Couldn't load this video.")).toBeTruthy();
+        expect(screen.queryByTestId("upload")).toBeNull();
+
+        fireEvent.click(screen.getByText("Retry"));
+        await finish("42", { data: [row()], error: null });
+        expect(screen.queryByText("Couldn't load this video.")).toBeNull();
+        expect(screen.getByTestId("header")).toBeTruthy();
     });
 });
