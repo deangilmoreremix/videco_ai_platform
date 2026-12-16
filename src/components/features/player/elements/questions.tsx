@@ -69,20 +69,27 @@ export const InteractiveQuestions = ({
                 onSubmit={async (values) => {
                     setFormSubmitting(true);
                     try {
-                        const video_session =
-                            localStorage.getItem("video_session") || false;
-                        const session_id = uuidv4() + Date.now();
-
-                        if (!video_session) {
-                            localStorage.setItem("video_session", session_id);
+                        // One session id per browser, so a viewer's answers
+                        // group together (it was sent as `false` before).
+                        let session_id: string | null = null;
+                        try {
+                            session_id = localStorage.getItem("video_session");
+                            if (!session_id) {
+                                session_id = uuidv4() + Date.now();
+                                localStorage.setItem(
+                                    "video_session",
+                                    session_id,
+                                );
+                            }
+                        } catch {
+                            session_id = session_id || uuidv4() + Date.now();
                         }
 
-                        await submitFormData("/api/feedback/submit", {
-                            session_id: video_session ?? session_id,
+                        await submitFormData("feedback", {
+                            session_id,
                             question: element?.name,
                             answer: values.answer,
                             video_id: id,
-                            user_id: element?.user_id,
                         });
                     } catch (e) {
                         console.log(e);

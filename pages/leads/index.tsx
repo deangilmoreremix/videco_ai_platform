@@ -231,7 +231,7 @@ export const LeadsContent: React.FC = () => {
                                         <Table
                                             columns={[
                                                 {
-                                                    key: "form_name",
+                                                    key: "data.form_name",
                                                     title: "Form name",
                                                     dataType: DataType.String,
                                                     width: "15%",

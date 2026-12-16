@@ -41,6 +41,9 @@ jest.mock("src/hooks/useFetchTeamData", () => ({
         getData: () => Promise.resolve([]),
     }),
 }));
+jest.mock("@components/features/api-key", () => ({
+    ApiKeyManager: () => null,
+}));
 jest.mock("src/hooks/useUserPlan", () => ({
     useUserPlan: () => ({ getPlan: () => Promise.resolve([]) }),
 }));

@@ -26,7 +26,7 @@ import {
     MdPictureInPictureAlt,
 } from "react-icons/md";
 import ReactPlayer from "react-player";
-import { submitForm, submitFeedback } from "src/services";
+import { submitLead, submitFeedback } from "src/services";
 import { useEditorStore, InteractiveElementType } from "src/store/editor";
 import { SettingsHover } from "./settings-hover";
 import { useAnalytics } from "src/hooks/useAnalytics";
@@ -576,7 +576,7 @@ export const Player = ({
                                             _endpoint,
                                             data,
                                         ) => {
-                                            await submitForm(data);
+                                            await submitLead(data);
                                         }}
                                         id={id as string}
                                         setFormSubmitted={setFormSubmitted}

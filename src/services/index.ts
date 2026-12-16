@@ -102,6 +102,16 @@ export async function callMuapiGet<T = unknown>(endpoint: string): Promise<T> {
     return parseResponse<T>(res);
 }
 
+export async function callMuapiDelete<T = unknown>(
+    endpoint: string,
+): Promise<T> {
+    const res = await fetch(`${API_BASE}/${endpoint}`, {
+        method: "DELETE",
+        headers: await authHeaders(),
+    });
+    return parseResponse<T>(res);
+}
+
 // ============================================================================
 // IMAGE GENERATION (Muapi text-to-image + image-edit + enhancement)
 // ============================================================================
@@ -563,6 +573,24 @@ export const submitFeedback = (payload: Record<string, unknown>) =>
     callMuapi("feedback", payload);
 
 // ============================================================================
+// API KEYS (for integrations such as Zapier; see docs/api.md)
+// ============================================================================
+export type ApiKeyInfo = {
+    key_prefix: string;
+    created_at: string;
+    last_used_at?: string | null;
+};
+
+/** The active key's prefix and dates, or null (the full key is never stored). */
+export const getApiKey = () => callMuapiGet<{ key: ApiKeyInfo | null }>("keys");
+
+/** Creates a key, replacing the active one. `key` is returned only here. */
+export const createApiKey = () =>
+    callMuapi<ApiKeyInfo & { key: string }>("keys");
+
+export const revokeApiKey = () => callMuapiDelete<{ revoked: boolean }>("keys");
+
+// ============================================================================
 // AUTH (admin invite via Edge Function)
 // ============================================================================
 /** Invite a teammate; the server takes the tenant from the caller's session. */
@@ -625,6 +653,10 @@ export const muapi = {
     submitLead,
     submitForm,
     submitFeedback,
+    // API keys
+    getApiKey,
+    createApiKey,
+    revokeApiKey,
     // Auth
     inviteTeamMember,
 };

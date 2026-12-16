@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from "react";
 import {
-    Input,
     Box,
     Heading,
     Flex,
@@ -25,8 +24,6 @@ import {
     AlertDialogFooter,
     AlertDialogHeader,
     AlertDialogOverlay,
-    InputGroup,
-    InputRightElement,
     Divider,
 } from "@chakra-ui/react";
 import { Sidebar } from "@components/common/sidebar";
@@ -39,12 +36,8 @@ import { ExternalLinkIcon } from "@chakra-ui/icons";
 import { InviteList } from "@components/features/invite/list";
 import { supabase } from "src/services";
 import { AuthGuard } from "src/hoc/withAuthGuard";
+import { ApiKeyManager } from "@components/features/api-key";
 
-function generateSecureKey() {
-    const array = new Uint32Array(6);
-    window.crypto.getRandomValues(array);
-    return array.join("");
-}
 const SettingsContent: React.FC = () => {
     const session = useSession();
     const [plan, setPlan] = React.useState<string | null>(null);
@@ -69,9 +62,6 @@ const SettingsContent: React.FC = () => {
 
     const [, setVideos] = React.useState<number>(0);
     const [, setVideoSize] = React.useState<number>(0);
-    const [show, setShow] = React.useState(false);
-    const [key, setKey] = React.useState("");
-    const [apiKeyLoading, setApiKeyLoading] = React.useState(false);
     // The name is stored with the user it belongs to, so a previous user's
     // name is never shown, not even for the one render before the effect.
     const [profile, setProfile] = React.useState<{
@@ -80,90 +70,6 @@ const SettingsContent: React.FC = () => {
     } | null>(null);
     const profileName =
         profile && profile.userId === user?.id ? profile.name : null;
-    const handleAPIKeyClick = async () => {
-        if (!user?.id) {
-            toast({
-                title: "Authentication required",
-                description: "Please sign in to manage your API key.",
-                status: "warning",
-                duration: 3000,
-                isClosable: true,
-            });
-            return;
-        }
-
-        if (plan === "lite") {
-            toast({
-                title: "Upgrade required",
-                description:
-                    "You need to be a Growth member to generate an API key.",
-                status: "warning",
-                duration: 3000,
-                isClosable: true,
-            });
-            return;
-        }
-
-        try {
-            setApiKeyLoading(true);
-            const { data: existingKeys, error: fetchError } = await supabase
-                .from("apikey")
-                .select("id, key")
-                .eq("user_id", user.id)
-                .limit(1);
-
-            if (fetchError) {
-                throw fetchError;
-            }
-
-            if (existingKeys?.length) {
-                setKey(existingKeys[0].key);
-                setShow((prev) => !prev);
-                return;
-            }
-
-            const newKey = `api_${generateSecureKey()}_videco.io`;
-            const { data: insertedKeys, error: insertError } = await supabase
-                .from("apikey")
-                .insert([
-                    {
-                        user_id: user.id,
-                        tenant_id: user.user_metadata?.tenant_id ?? undefined,
-                        key: newKey,
-                    },
-                ])
-                .select("id, key");
-
-            if (insertError) {
-                throw insertError;
-            }
-
-            setKey(insertedKeys?.[0]?.key ?? newKey);
-            setShow((prev) => !prev);
-            toast({
-                title: "API key generated",
-                description:
-                    "Your API key has been created. Make sure to copy it now.",
-                status: "success",
-                duration: 3000,
-                isClosable: true,
-            });
-        } catch (error: unknown) {
-            console.error("Failed to generate API key", error);
-            toast({
-                title: "Failed to generate API key",
-                description:
-                    error instanceof Error
-                        ? error.message
-                        : "Please try again later.",
-                status: "error",
-                duration: 3000,
-                isClosable: true,
-            });
-        } finally {
-            setApiKeyLoading(false);
-        }
-    };
     const getFullTeamMembers = async () => {
         const team = await getTeamUserIds();
         if (team) {
@@ -449,34 +355,14 @@ const SettingsContent: React.FC = () => {
                                             API Key
                                         </Heading>
                                         <Text mt={1} fontSize="sm" as="span">
-                                            Manage your API keys here
+                                            Connect Zapier and other tools to
+                                            your leads and videos
                                         </Text>
                                         <Divider mt={2} />
-                                        <InputGroup size="md" mt={5}>
-                                            <Input
-                                                pr="4.5rem"
-                                                type={
-                                                    show ? "text" : "password"
-                                                }
-                                                placeholder="your API key"
-                                                value={key}
-                                                isReadOnly
-                                            />
-                                            <InputRightElement width="auto">
-                                                <Button
-                                                    h="1.75rem"
-                                                    mr={2}
-                                                    px={2}
-                                                    size="xs"
-                                                    onClick={handleAPIKeyClick}
-                                                    isLoading={apiKeyLoading}
-                                                >
-                                                    {show
-                                                        ? "Hide"
-                                                        : "Get your key"}
-                                                </Button>
-                                            </InputRightElement>
-                                        </InputGroup>
+                                        <ApiKeyManager
+                                            userId={user?.id}
+                                            canCreate={plan !== "lite"}
+                                        />
                                     </CardBody>
                                 </Card>
                                 <Card

@@ -662,6 +662,18 @@ function validateWorkerPayload(kind: WorkerKind, raw: unknown): Record<string, u
   return bad("operation is required (webm_to_mp4 | image_convert)");
 }
 
+/** A new integration key: `api_<64 hex chars>_videco.io` (256 random bits). */
+function newApiKey(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `api_${hex}_videco.io`;
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 async function getUserIdFromRequest(req: Request): Promise<string | null> {
   const auth = req.headers.get("authorization");
   if (!auth) return null;
@@ -1501,6 +1513,69 @@ Deno.serve(async (req: Request) => {
     // ========================================================================
     // LEADS / SUBMISSIONS / FEEDBACK
     // ========================================================================
+    // ========================================================================
+    // API KEYS (for integrations; used by the Next.js /api/v1 routes)
+    // Only a SHA-256 hash and a display prefix are stored; the full key is
+    // returned once, when it is created.
+    // ========================================================================
+    if (segments[0] === "keys" && !segments[1]) {
+      const userId = await getUserIdFromRequest(req);
+      if (!userId) return json({ error: "Auth required" }, 401);
+
+      if (req.method === "GET") {
+        const { data, error } = await supabase
+          .from("apikey")
+          .select("key_prefix, created_at, last_used_at")
+          .eq("user_id", userId)
+          .is("revoked_at", null)
+          .maybeSingle();
+        if (error) throw error;
+        return json({ key: data ?? null });
+      }
+
+      if (req.method === "DELETE") {
+        const { error } = await supabase
+          .from("apikey")
+          .update({ revoked_at: new Date().toISOString() })
+          .eq("user_id", userId)
+          .is("revoked_at", null);
+        if (error) throw error;
+        return json({ revoked: true });
+      }
+
+      if (req.method === "POST") {
+        const tenantId = await getTenantFromRequest(req);
+        if (!tenantId) return json({ error: "Auth required" }, 401);
+        const key = newApiKey();
+        const row = {
+          user_id: userId,
+          tenant_id: tenantId,
+          key_hash: await sha256Hex(key),
+          key_prefix: key.slice(0, 12),
+        };
+        // Regenerating replaces the active key. Two requests at once can
+        // collide on the one-active-key index; the loser retries once.
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const { error: revokeError } = await supabase
+            .from("apikey")
+            .update({ revoked_at: new Date().toISOString() })
+            .eq("user_id", userId)
+            .is("revoked_at", null);
+          if (revokeError) throw revokeError;
+          const { data, error } = await supabase
+            .from("apikey")
+            .insert(row)
+            .select("key_prefix, created_at")
+            .single();
+          if (!error) return json({ key, ...data }, 201);
+          if ((error as { code?: string }).code !== "23505") throw error;
+        }
+        return json({ error: "Please try again" }, 409);
+      }
+
+      return json({ error: "Method not allowed" }, 405);
+    }
+
     if (segments[0] === "leads" && req.method === "POST") {
       // Public (video viewers are anonymous): attribute to the video owner.
       const body = await req.json();

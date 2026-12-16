@@ -70,12 +70,18 @@ export const InteractiveForm = ({
             onSubmit={async (values) => {
                 setFormSubmitting(true);
                 try {
-                    await submitFormData("/api/submissions/submit", {
-                        ...values,
-                        form_id: element?.id,
-                        form_name: element?.name,
+                    // Saved as a lead (the Leads page and analytics read
+                    // `leads`); the server attributes it to the video owner.
+                    await submitFormData("leads", {
                         video_id: id,
-                        user_id: element?.user_id,
+                        name: values.name,
+                        email: values.email,
+                        message: values.message,
+                        data: {
+                            ...values,
+                            form_id: element?.id,
+                            form_name: element?.name,
+                        },
                     });
                 } catch (e) {
                     console.log(e);

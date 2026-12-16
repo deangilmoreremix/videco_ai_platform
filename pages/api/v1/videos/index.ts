@@ -1,30 +1,21 @@
-import type { NextApiRequest, NextApiResponse } from "next";
-import { createClientComponentClient } from "@supabase/auth-helpers-nextjs";
+/**
+ * GET|POST /api/v1/videos: the key owner's videos, newest first.
+ * Optional `since` (ISO date) and `limit` (1-100, default 50).
+ */
+import { pageLimit, sinceParam, withApiKey } from "src/lib/publicApi";
 
-type ResponseData = {
-    result: any;
-};
-
-export default async function handler(
-    req: NextApiRequest,
-    res: NextApiResponse<ResponseData>,
-) {
-    const supabase = createClientComponentClient();
-
-    if (req.method === "GET") {
-        const { data, error } = await supabase
-            .from("videos")
-            .select("*")
-            .order("created_at", { ascending: false });
-
-        if (error) {
-            return res
-                .status(500)
-                .json({ result: { success: false, error: error.message } });
-        }
-
-        return res.status(200).json({ result: { success: true, data } });
-    }
-
-    return res.status(405).json({ result: { message: "Method Not Allowed" } });
-}
+export default withApiKey(async (req, res, { userId, supabase }) => {
+    const since = sinceParam(req);
+    let query = supabase
+        .from("videos")
+        .select(
+            "id, name, campaign_name, url, status, media_status, type, created_at",
+        )
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false })
+        .limit(pageLimit(req));
+    if (since) query = query.gt("created_at", since);
+    const { data, error } = await query;
+    if (error) throw error;
+    res.status(200).json(data ?? []);
+});
