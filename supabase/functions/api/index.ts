@@ -1561,7 +1561,10 @@ Deno.serve(async (req: Request) => {
           .select("plan_name")
           .eq("user_id", userId);
         if (planError) throw planError;
-        if ((plans ?? []).some((p: { plan_name?: string }) => (p.plan_name || "").toLowerCase() === "lite")) {
+        // Refuse only when every plan row is Lite: a user who also has a
+        // paid plan may create a key.
+        const planNames = (plans ?? []).map((p: { plan_name?: string }) => (p.plan_name || "").toLowerCase());
+        if (planNames.length > 0 && planNames.every((n: string) => n === "lite")) {
           return json({ error: "You need to be a Growth member to generate an API key." }, 403);
         }
         const tenantId = await getTenantFromRequest(req);

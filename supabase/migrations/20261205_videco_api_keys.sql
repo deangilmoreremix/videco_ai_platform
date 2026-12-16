@@ -92,5 +92,6 @@ revoke all on function public.videco_replace_api_key(uuid, uuid, text, text) fro
 grant execute on function public.videco_replace_api_key(uuid, uuid, text, text) to service_role;
 
 -- The /api/v1 list endpoints read a user's newest rows.
-create index if not exists leads_user_created_idx on public.leads (user_id, created_at desc);
-create index if not exists videos_user_created_idx on public.videos (user_id, created_at desc);
+-- (id is the tiebreak in their ORDER BY.)
+create index if not exists leads_user_created_idx on public.leads (user_id, created_at desc, id desc);
+create index if not exists videos_user_created_idx on public.videos (user_id, created_at desc, id desc);

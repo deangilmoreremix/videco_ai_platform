@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, {
+    useCallback,
+    useEffect,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from "react";
 import {
     Alert,
     AlertDescription,
@@ -19,6 +25,11 @@ import {
     revokeApiKey,
     type ApiKeyInfo,
 } from "src/services";
+
+// useLayoutEffect warns during server rendering; the effect only matters in
+// the browser.
+const useIsomorphicLayoutEffect =
+    typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 const formatDate = (iso?: string | null) =>
     iso ? new Date(iso).toLocaleDateString() : "never";
@@ -52,10 +63,14 @@ export const ApiKeyManager: React.FC<{
     // Bumped on every account change (A→B→A too), so a request started
     // before any switch is stale even if the same account is back.
     const accountEpoch = useRef(0);
-    if (currentUser.current !== userId) {
-        currentUser.current = userId;
-        accountEpoch.current += 1;
-    }
+    // Runs in the commit, before any pending request can resolve against
+    // the new account (no ref writes during render).
+    useIsomorphicLayoutEffect(() => {
+        if (currentUser.current !== userId) {
+            currentUser.current = userId;
+            accountEpoch.current += 1;
+        }
+    }, [userId]);
     const loadSeq = useRef(0);
 
     const fail = useCallback(
