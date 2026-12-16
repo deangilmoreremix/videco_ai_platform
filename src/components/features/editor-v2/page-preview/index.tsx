@@ -499,7 +499,7 @@ export const PagePreview: React.FC<PagePreviewProps> = ({
                                             getGifPreviewUrl,
                                             // eslint-disable-next-line @typescript-eslint/no-var-requires
                                         } = require("src/utils/media");
-                                        return getGifPreviewUrl(videoUrl);
+                                        return getGifPreviewUrl(meta.preview);
                                     } catch (e) {
                                         return "/default_thumb.png";
                                     }

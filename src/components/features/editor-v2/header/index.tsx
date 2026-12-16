@@ -46,6 +46,7 @@ import {
     FiX,
 } from "react-icons/fi";
 import { useEditorStore } from "src/store/editor";
+import { getGifPreviewUrl } from "src/utils/media";
 import {
     emailProvidersList,
     getEmailEmbedCode,
@@ -163,6 +164,15 @@ export const Header: React.FC<HeaderProps> = ({
         );
     }
     const updateBranding = async () => {
+        // Only save meta that was loaded for this video: a persisted store
+        // from another video must never be written to this row.
+        if (
+            meta.id === undefined ||
+            meta.id === null ||
+            String(meta.id) !== String(router.query.id)
+        ) {
+            return;
+        }
         try {
             await supabase
                 .from("videos")
@@ -173,7 +183,7 @@ export const Header: React.FC<HeaderProps> = ({
                     primary_text: meta.primary_text,
                     secondary_text: meta.secondary_text,
                     secondary_link: meta.secondary_link,
-                    password_protection: meta.password_protection,
+                    password_protection: meta.password_protection || null,
                     remove_logo: meta.remove_logo,
                 })
                 .eq("id", router.query.id)
@@ -589,21 +599,9 @@ export const Header: React.FC<HeaderProps> = ({
                                                 alt="Preview"
                                                 height={230}
                                                 width={400}
-                                                src={
-                                                    shareData.preview ??
-                                                    `${shareData.url
-                                                        .split("/")
-                                                        .pop()
-                                                        .replace(
-                                                            ".m3u8",
-                                                            ".gif",
-                                                        )
-                                                        .replace(".mov", ".gif")
-                                                        .replace(
-                                                            ".mp4",
-                                                            ".gif",
-                                                        )}`
-                                                }
+                                                src={getGifPreviewUrl(
+                                                    shareData.preview,
+                                                )}
                                                 placeholder="blur"
                                                 blurDataURL="https://videco.io/wp-content/uploads/2024/08/logotype-medium.png"
                                                 style={{
@@ -711,16 +709,9 @@ export const Header: React.FC<HeaderProps> = ({
                                                 onClick={() => {
                                                     const content = `
                                             <a href="${shareData.final_url}">
-                                                <img src="${`${shareData.url
-                                                    .split("/")
-                                                    .pop()
-                                                    .replace(".m3u8", ".gif")
-                                                    .replace(".mov", ".gif")
-                                                    .replace(".mp4", ".gif")
-                                                    .replace(
-                                                        ".mp4",
-                                                        ".gif",
-                                                    )}`}" alt="GIF Preview videco">
+                                                <img src="${getGifPreviewUrl(
+                                                    shareData.preview,
+                                                )}" alt="GIF Preview videco">
                                             </a>
                                         `;
                                                     const blob = new Blob(
@@ -841,7 +832,7 @@ export const Header: React.FC<HeaderProps> = ({
                                                             navigator.clipboard.writeText(
                                                                 getEmailEmbedCode(
                                                                     shareData.final_url,
-                                                                    shareData.url,
+                                                                    shareData.preview,
                                                                     emailProvider.value,
                                                                 ),
                                                             );

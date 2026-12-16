@@ -36,6 +36,7 @@ jest.mock("next/dynamic", () => () => {
 });
 
 import { Player } from "..";
+import { useEditorStore } from "src/store/editor";
 
 const captions = {
     version: 1,
@@ -359,5 +360,90 @@ describe("Player controls", () => {
         };
         expect(cfg.file.attributes.crossOrigin).toBe("anonymous");
         expect(screen.getByLabelText("Settings")).toBeTruthy();
+    });
+});
+
+// Chakra styles live in emotion style sheets (inserted as CSS rules); collect
+// the rules that target an element's own classes.
+const cssOf = (el: Element) => {
+    const classes = Array.from(el.classList).map((c) => `.${c}`);
+    return Array.from(document.styleSheets)
+        .flatMap((sheet) => Array.from(sheet.cssRules))
+        .map((rule) => rule.cssText)
+        .filter((text) => classes.some((c) => text.split("{")[0].includes(c)))
+        .join("\n");
+};
+
+const seekFilledTrack = () =>
+    screen
+        .getByRole("slider", { name: "Seek" })
+        .parentElement?.querySelector(".chakra-slider__filled-track");
+
+describe("Player contrast and colours", () => {
+    afterEach(() => {
+        useEditorStore.setState({
+            meta: { ...useEditorStore.getState().meta, player: undefined },
+        });
+    });
+
+    it("draws the controls on a readable gradient scrim, not 5% black", () => {
+        renderPlayer();
+        const css = cssOf(screen.getByTestId("player-controls"));
+        expect(css).toContain("linear-gradient");
+        expect(css).toMatch(/rgba\(0,\s*0,\s*0,\s*\.75\)/);
+        // The top of the scrim stays dark too, so white controls stay
+        // readable where the bar sits over a white page (letterboxed video).
+        expect(css).toMatch(/rgba\(0,\s*0,\s*0,\s*\.35\)/);
+        expect(css).not.toMatch(/rgb\(0 0 0 \/ 5%\)/);
+    });
+
+    it("fills the tracks white when no colour is set", () => {
+        renderPlayer();
+        expect(cssOf(seekFilledTrack())).toMatch(
+            /background:\s*var\(--chakra-colors-white\)/,
+        );
+    });
+
+    it("playerColors wins over the editor store's meta.player", () => {
+        useEditorStore.setState({
+            meta: {
+                ...useEditorStore.getState().meta,
+                player: { bg: "#ff0000" },
+            },
+        });
+        renderPlayer({ playerColors: { bg: "#00aa00" } });
+        const css = cssOf(seekFilledTrack());
+        expect(css).toContain("#00aa00");
+        expect(css).not.toContain("#ff0000");
+    });
+
+    it("ignores the store when playerColors is null, and invalid hex", () => {
+        useEditorStore.setState({
+            meta: {
+                ...useEditorStore.getState().meta,
+                player: { bg: "#ff0000" },
+            },
+        });
+        const { unmount } = renderPlayer({ playerColors: null });
+        expect(cssOf(seekFilledTrack())).not.toContain("#ff0000");
+        expect(cssOf(seekFilledTrack())).toMatch(
+            /background:\s*var\(--chakra-colors-white\)/,
+        );
+        unmount();
+        renderPlayer({ playerColors: { bg: "red;display:none" } });
+        expect(cssOf(seekFilledTrack())).toMatch(
+            /background:\s*var\(--chakra-colors-white\)/,
+        );
+    });
+
+    it("still uses the editor store colour inside the editor", () => {
+        useEditorStore.setState({
+            meta: {
+                ...useEditorStore.getState().meta,
+                player: { bg: "#123456" },
+            },
+        });
+        renderPlayer();
+        expect(cssOf(seekFilledTrack())).toContain("#123456");
     });
 });

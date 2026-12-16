@@ -11,7 +11,8 @@ export const InteractiveForm = ({
     setFormSubmitted,
     setHideForm,
     formSubmitted,
-    formSubmitting,
+    // Kept for callers; the button uses its own Formik state instead.
+    formSubmitting: _formSubmitting,
     setUpdatedPlaying,
     isEditor,
 }: {
@@ -67,29 +68,48 @@ export const InteractiveForm = ({
                 email: "",
                 message: "",
             }}
-            onSubmit={async (values) => {
+            onSubmit={async (values, { setStatus }) => {
                 setFormSubmitting(true);
+                setStatus(undefined);
                 try {
-                    await submitFormData("/api/submissions/submit", {
-                        ...values,
-                        form_id: element?.id,
-                        form_name: element?.name,
+                    // Saved as a lead (the Leads page and analytics read
+                    // `leads`); the server attributes it to the video owner.
+                    await submitFormData("leads", {
                         video_id: id,
-                        user_id: element?.user_id,
+                        name: values.name,
+                        email: values.email,
+                        message: values.message,
+                        data: {
+                            ...values,
+                            form_id: element?.id,
+                            form_name: element?.name,
+                        },
                     });
-                } catch (e) {
-                    console.log(e);
-                } finally {
+                    // Stays disabled until it closes: a second click would
+                    // create a second lead.
+                    setStatus("done");
                     setFormSubmitted(true);
                     setTimeout(() => {
                         setHideForm(true);
                     }, 1000);
+                } catch (e) {
+                    // Keep the form open so the viewer can try again.
+                    console.error("Lead form submit failed", e);
+                    setStatus("error");
+                } finally {
+                    setFormSubmitting(false);
                 }
             }}
         >
-            {({ handleChange, handleSubmit, values }) => (
+            {({ handleChange, handleSubmit, values, status, isSubmitting }) => (
                 <form
-                    onSubmit={handleSubmit}
+                    onSubmit={(e) => {
+                        if (status === "done" || formSubmitted) {
+                            e.preventDefault();
+                            return;
+                        }
+                        handleSubmit(e);
+                    }}
                     style={{
                         width: "100%",
                     }}
@@ -190,6 +210,11 @@ export const InteractiveForm = ({
                             Thank you for submitting this form!
                         </Text>
                     )}
+                    {status === "error" && (
+                        <Text color="red.200" mt={6} role="alert">
+                            Couldn&apos;t send. Please try again.
+                        </Text>
+                    )}
                     <Button
                         bg="white"
                         w="full"
@@ -199,7 +224,10 @@ export const InteractiveForm = ({
                         fontWeight="normal"
                         padding="2px"
                         mt={6}
-                        isLoading={formSubmitting}
+                        // This form's own request, not the player-wide flag
+                        // that other elements also set.
+                        isLoading={isSubmitting}
+                        isDisabled={status === "done" || formSubmitted}
                         variant="outline"
                     >
                         {element?.form_submit_text}

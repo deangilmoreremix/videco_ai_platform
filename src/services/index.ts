@@ -102,6 +102,21 @@ export async function callMuapiGet<T = unknown>(endpoint: string): Promise<T> {
     return parseResponse<T>(res);
 }
 
+export async function callMuapiDelete<T = unknown>(
+    endpoint: string,
+    body?: Record<string, unknown>,
+): Promise<T> {
+    const res = await fetch(`${API_BASE}/${endpoint}`, {
+        method: "DELETE",
+        headers: {
+            ...(body ? { "Content-Type": "application/json" } : {}),
+            ...(await authHeaders()),
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    return parseResponse<T>(res);
+}
+
 // ============================================================================
 // IMAGE GENERATION (Muapi text-to-image + image-edit + enhancement)
 // ============================================================================
@@ -319,6 +334,8 @@ export type PublicVideo = {
     overlay?: unknown;
     /** Default for the viewer's "Even volume" toggle. */
     even_volume?: boolean | null;
+    /** Owner's player colours (meta_data.player; 20261204). */
+    player?: { bg?: string | null; color?: string | null } | null;
     brand_kit?: {
         primary_color?: string;
         secondary_color?: string;
@@ -561,6 +578,26 @@ export const submitFeedback = (payload: Record<string, unknown>) =>
     callMuapi("feedback", payload);
 
 // ============================================================================
+// API KEYS (for integrations such as Zapier; see docs/api.md)
+// ============================================================================
+export type ApiKeyInfo = {
+    key_prefix: string;
+    created_at: string;
+    last_used_at?: string | null;
+};
+
+/** The active key's prefix and dates, or null (the full key is never stored). */
+export const getApiKey = () => callMuapiGet<{ key: ApiKeyInfo | null }>("keys");
+
+/** Creates a key, replacing the active one. `key` is returned only here. */
+export const createApiKey = () =>
+    callMuapi<ApiKeyInfo & { key: string }>("keys");
+
+/** Revokes the key with this prefix (409 if it was already replaced). */
+export const revokeApiKey = (keyPrefix: string) =>
+    callMuapiDelete<{ revoked: boolean }>("keys", { key_prefix: keyPrefix });
+
+// ============================================================================
 // AUTH (admin invite via Edge Function)
 // ============================================================================
 /** Invite a teammate; the server takes the tenant from the caller's session. */
@@ -623,6 +660,10 @@ export const muapi = {
     submitLead,
     submitForm,
     submitFeedback,
+    // API keys
+    getApiKey,
+    createApiKey,
+    revokeApiKey,
     // Auth
     inviteTeamMember,
 };

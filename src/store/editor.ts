@@ -7,6 +7,8 @@ export type Video = {
     seek: number;
 };
 export type VideoInfo = {
+    /** Id of the video this meta was loaded for. */
+    id?: string | number;
     title?: string;
     platform?: string;
     embed_code?: string;
@@ -159,6 +161,19 @@ export const useEditorStore = create(
             }),
             {
                 name: "editor-storage",
+                // meta.id says "this meta was loaded for video <id>"; it must
+                // only come from a fresh load, never from localStorage, or a
+                // restored store could pass Header's id check and save.
+                partialize: (state) => {
+                    const { id: _id, ...meta } = state.meta;
+                    return { ...state, meta };
+                },
+                // ...and is dropped from anything already stored.
+                merge: (persisted, current) => {
+                    const stored = (persisted ?? {}) as Partial<EditorState>;
+                    const { id: _id, ...meta } = stored.meta ?? current.meta;
+                    return { ...current, ...stored, meta };
+                },
                 // storage: createJSONStorage(() => localStorage), // (optional) by default, 'localStorage' is used
             },
         ),

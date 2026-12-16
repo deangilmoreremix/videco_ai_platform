@@ -25,6 +25,7 @@ import { useUserPlan, PlanRow } from "src/hooks/useUserPlan";
 import Image from "next/image";
 import { StepGenerate } from "./steps/generate";
 import { supabase } from "src/services";
+import { getGifPreviewUrl } from "src/utils/media";
 import {
     emailProvidersList,
     getEmailEmbedCode,
@@ -47,7 +48,12 @@ import ShareModalVideo from "./share-modal-video";
 type PagePreviewProps = {
     videoUrl: string;
     videoType: string;
-    meta: { title?: string; desc?: string; [key: string]: unknown };
+    meta: {
+        title?: string;
+        desc?: string;
+        preview?: string;
+        [key: string]: unknown;
+    };
 };
 export const PageAiVideos: React.FC<PagePreviewProps> = ({
     videoUrl,
@@ -140,50 +146,6 @@ export const PageAiVideos: React.FC<PagePreviewProps> = ({
             setLoading(false);
         }
     };
-    const _copyEmailToClipboard = (videoUrl: string) => {
-        const gifUrl = (function () {
-            try {
-                const { getGifPreviewUrl } =
-                    // eslint-disable-next-line @typescript-eslint/no-var-requires
-                    require("src/utils/media");
-                return getGifPreviewUrl(videoUrl);
-            } catch (e) {
-                return "/default_thumb.png";
-            }
-        })();
-        const container = document.createElement("div");
-
-        container.innerHTML = `
-             <div style="position: relative; display: inline-block; padding: 15px;">
-                 <a href="${process.env.NEXT_PUBLIC_SITE_URL}/embed/${router.query.id}" style="display: inline-block;">
-                     <img width="360px" src="${gifUrl}" alt="Watch the video" style="display: block;" />
-                     <br />
-                     <span style="display: block; font-family: Arial, sans-serif; font-size: 12px; color: #000; line-height: 1.4;">Watch the video ▶</span>
-                 </a>
-             </div>
-         `;
-        document.body.appendChild(container);
-
-        // Copy the rendered content
-        const range = document.createRange();
-        range.selectNode(container);
-        const selection = window.getSelection();
-        selection.removeAllRanges();
-        selection.addRange(range);
-        document.execCommand("copy");
-
-        // Cleanup
-        document.body.removeChild(container);
-        selection.removeAllRanges();
-
-        toast({
-            title: "E-mail code copied.",
-            description: "You can now paste the code into your e-mail.",
-            status: "success",
-            duration: 1000,
-            isClosable: true,
-        });
-    };
     return (
         <Box
             bg="#ffffff"
@@ -242,19 +204,9 @@ export const PageAiVideos: React.FC<PagePreviewProps> = ({
                                                     alt="Preview"
                                                     height={230}
                                                     width={500}
-                                                    src={`${videoUrl
-                                                        .split("/")
-                                                        .pop()
-                                                        .replace(".mp4", ".gif")
-                                                        .replace(".mov", ".gif")
-                                                        .replace(
-                                                            ".m3u8",
-                                                            ".gif",
-                                                        )
-                                                        .replace(
-                                                            ".webm",
-                                                            ".gif",
-                                                        )}`}
+                                                    src={getGifPreviewUrl(
+                                                        meta.preview,
+                                                    )}
                                                     placeholder="blur"
                                                     blurDataURL="https://videco.io/wp-content/uploads/2024/08/logotype-medium.png"
                                                     style={{
@@ -282,27 +234,9 @@ export const PageAiVideos: React.FC<PagePreviewProps> = ({
                                                                 navigator.clipboard.writeText(
                                                                     getEmailEmbedCode(
                                                                         `${process.env.NEXT_PUBLIC_SITE_URL}/embed/${router.query.id}`,
-                                                                        `${videoUrl
-                                                                            .split(
-                                                                                "/",
-                                                                            )
-                                                                            .pop()
-                                                                            .replace(
-                                                                                ".mp4",
-                                                                                ".gif",
-                                                                            )
-                                                                            .replace(
-                                                                                ".mov",
-                                                                                ".gif",
-                                                                            )
-                                                                            .replace(
-                                                                                ".m3u8",
-                                                                                ".gif",
-                                                                            )
-                                                                            .replace(
-                                                                                ".webm",
-                                                                                ".gif",
-                                                                            )}`,
+                                                                        getGifPreviewUrl(
+                                                                            meta.preview,
+                                                                        ),
                                                                         emailProvider.value,
                                                                     ),
                                                                 );
@@ -379,22 +313,7 @@ export const PageAiVideos: React.FC<PagePreviewProps> = ({
                                         alt="Preview"
                                         height={100}
                                         width={300}
-                                        src={
-                                            videoUrl &&
-                                            !videoUrl.includes("videco.s3.") &&
-                                            !videoUrl.includes("youtube")
-                                                ? `${videoUrl
-                                                      .split("/")
-                                                      .pop()
-                                                      .replace(".mp4", ".gif")
-                                                      .replace(".mov", ".gif")
-                                                      .replace(".m3u8", ".gif")
-                                                      .replace(
-                                                          ".webm",
-                                                          ".gif",
-                                                      )}`
-                                                : "/default_thumb.png"
-                                        }
+                                        src={getGifPreviewUrl(meta.preview)}
                                         placeholder="blur"
                                         blurDataURL="https://videco.io/wp-content/uploads/2024/08/logotype-medium.png"
                                         style={{
@@ -420,7 +339,7 @@ export const PageAiVideos: React.FC<PagePreviewProps> = ({
                                         </Text>
                                         <ShareModal
                                             videoId={router.query.id as string}
-                                            ogURL={videoUrl}
+                                            preview={meta.preview}
                                         />
                                         {/* <Select
                                             placeholder="Select your email provider"
@@ -439,25 +358,9 @@ export const PageAiVideos: React.FC<PagePreviewProps> = ({
                                                         navigator.clipboard.writeText(
                                                             getEmailEmbedCode(
                                                                 `${process.env.NEXT_PUBLIC_SITE_URL}/embed/${router.query.id}`,
-                                                                `${videoUrl
-                                                                    .split("/")
-                                                                    .pop()
-                                                                    .replace(
-                                                                        ".mp4",
-                                                                        ".gif",
-                                                                    )
-                                                                    .replace(
-                                                                        ".mov",
-                                                                        ".gif",
-                                                                    )
-                                                                    .replace(
-                                                                        ".m3u8",
-                                                                        ".gif",
-                                                                    )
-                                                                    .replace(
-                                                                        ".webm",
-                                                                        ".gif",
-                                                                    )}`,
+                                                                getGifPreviewUrl(
+                                                                    meta.preview,
+                                                                ),
                                                                 emailProvider.value,
                                                             ),
                                                         );
@@ -533,7 +436,7 @@ export const PageAiVideos: React.FC<PagePreviewProps> = ({
                                     >
                                         <ShareModalVideo
                                             videoId={router.query.id as string}
-                                            ogURL={videoUrl}
+                                            preview={meta.preview}
                                         />
                                     </Box>
                                     <Box mt={1} display="flex" flexDir="column">

@@ -64,7 +64,17 @@ export const LeadsContent: React.FC = () => {
             }
 
             if (data) {
-                setLeadsData(data ?? []);
+                // Player forms keep the form's name in data.form_name; older
+                // rows may have it at the top level.
+                setLeadsData(
+                    data.map((row) => ({
+                        ...row,
+                        data: {
+                            ...(row.data ?? {}),
+                            form_name: row.data?.form_name ?? row.form_name,
+                        },
+                    })),
+                );
             }
         } catch (error) {
             console.log(error);
@@ -231,7 +241,7 @@ export const LeadsContent: React.FC = () => {
                                         <Table
                                             columns={[
                                                 {
-                                                    key: "form_name",
+                                                    key: "data.form_name",
                                                     title: "Form name",
                                                     dataType: DataType.String,
                                                     width: "15%",

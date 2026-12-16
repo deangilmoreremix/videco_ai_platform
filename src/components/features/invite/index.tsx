@@ -81,10 +81,6 @@ export const Invite: React.FC<InviteProps> = ({
                 .delete()
                 .eq("shared_account", memberEmail);
             if (error) throw error;
-            // await submitInvite("/api/mail/invite", {
-            //     email: email,
-            //     name: name,
-            // });
             toast({
                 title: "User deleted",
                 description:

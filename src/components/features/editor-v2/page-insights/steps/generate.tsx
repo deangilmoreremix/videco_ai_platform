@@ -119,7 +119,7 @@ export const StepGenerate: React.FC<StepImportProps> = () => {
                 .eq("id", router.query.id);
             if (data) {
                 setOriginalVideoPubId(
-                    data[0]?.url.split("/").pop().replace(".mp4", ""),
+                    data[0]?.url?.split("/").pop().replace(".mp4", ""),
                 );
                 setLanguage(data[0]?.language);
                 setSourceVideoUrl(data[0]?.url || "");

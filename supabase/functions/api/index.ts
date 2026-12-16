@@ -25,7 +25,8 @@ const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
   "Access-Control-Allow-Headers":
-    "Content-Type, Authorization, x-tenant-id, x-muapi-webhook-secret",
+    // apikey / x-client-info: sent by the app's Supabase-style requests.
+    "Content-Type, Authorization, apikey, x-client-info, x-tenant-id, x-muapi-webhook-secret",
   "Content-Type": "application/json",
 };
 
@@ -660,6 +661,18 @@ function validateWorkerPayload(kind: WorkerKind, raw: unknown): Record<string, u
     });
   }
   return bad("operation is required (webm_to_mp4 | image_convert)");
+}
+
+/** A new integration key: `api_<64 hex chars>_videco.io` (256 random bits). */
+function newApiKey(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `api_${hex}_videco.io`;
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 async function getUserIdFromRequest(req: Request): Promise<string | null> {
@@ -1501,6 +1514,78 @@ Deno.serve(async (req: Request) => {
     // ========================================================================
     // LEADS / SUBMISSIONS / FEEDBACK
     // ========================================================================
+    // ========================================================================
+    // API KEYS (for integrations; used by the Next.js /api/v1 routes)
+    // Only a SHA-256 hash and a display prefix are stored; the full key is
+    // returned once, when it is created.
+    // ========================================================================
+    if (segments[0] === "keys" && !segments[1]) {
+      const userId = await getUserIdFromRequest(req);
+      if (!userId) return json({ error: "Auth required" }, 401);
+
+      if (req.method === "GET") {
+        const { data, error } = await supabase
+          .from("apikey")
+          .select("key_prefix, created_at, last_used_at")
+          .eq("user_id", userId)
+          .is("revoked_at", null)
+          .maybeSingle();
+        if (error) throw error;
+        return json({ key: data ?? null });
+      }
+
+      if (req.method === "DELETE") {
+        // Revoke the key the user was looking at, not whatever is active now:
+        // another tab may have replaced it in the meantime.
+        const body = await req.json().catch(() => ({}));
+        const prefix = typeof body?.key_prefix === "string" ? body.key_prefix : "";
+        if (!prefix) return json({ error: "key_prefix is required" }, 400);
+        const { data, error } = await supabase
+          .from("apikey")
+          .update({ revoked_at: new Date().toISOString() })
+          .eq("user_id", userId)
+          .eq("key_prefix", prefix)
+          .is("revoked_at", null)
+          .select("id");
+        if (error) throw error;
+        if (!data?.length) {
+          return json({ error: "Your API key changed. Reload the page and try again." }, 409);
+        }
+        return json({ revoked: true });
+      }
+
+      if (req.method === "POST") {
+        // Same rule as Settings: Lite plans can't create keys.
+        const { data: plans, error: planError } = await supabase
+          .from("plan")
+          .select("plan_name")
+          .eq("user_id", userId);
+        if (planError) throw planError;
+        // Refuse only when every plan row is Lite: a user who also has a
+        // paid plan may create a key.
+        const planNames = (plans ?? []).map((p: { plan_name?: string }) => (p.plan_name || "").toLowerCase());
+        if (planNames.length > 0 && planNames.every((n: string) => n === "lite")) {
+          return json({ error: "You need to be a Growth member to generate an API key." }, 403);
+        }
+        const tenantId = await getTenantFromRequest(req);
+        if (!tenantId) return json({ error: "Auth required" }, 401);
+        const key = newApiKey();
+        // Revoke + insert in one transaction (migration 20261205): a failed
+        // insert keeps the old key working.
+        const { data, error } = await supabase.rpc("videco_replace_api_key", {
+          p_user: userId,
+          p_tenant: tenantId,
+          p_hash: await sha256Hex(key),
+          p_prefix: key.slice(0, 12),
+        });
+        if (error) throw error;
+        const row = Array.isArray(data) ? data[0] : data;
+        return json({ key, key_prefix: row?.key_prefix ?? key.slice(0, 12), created_at: row?.created_at }, 201);
+      }
+
+      return json({ error: "Method not allowed" }, 405);
+    }
+
     if (segments[0] === "leads" && req.method === "POST") {
       // Public (video viewers are anonymous): attribute to the video owner.
       const body = await req.json();

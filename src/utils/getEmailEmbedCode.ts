@@ -1,5 +1,6 @@
 // Stack-only: Supabase + Muapi + OpenAI
 // No Cloudinary, no Brevo, no Stripe. Embeds are plain iframe/video tags.
+import { getGifPreviewUrl } from "src/utils/media";
 
 export const emailProvidersList = () => [
     { value: "html", label: "HTML", description: "Plain HTML embed code" },
@@ -20,22 +21,22 @@ const mailchimp = `<div style="position: relative; display: inline-block; paddin
 
 const woodpecker = mailchimp;
 
+// The preview URL comes from the database: escape it for an HTML attribute.
+const escapeAttr = (value: string) =>
+    value
+        .replace(/&/g, "&amp;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+
 export const getEmailEmbedCode = (
     url: string,
-    og_url: string,
+    preview: string,
     provider: string,
     fname = "",
 ) => {
-    const gifUrl = (function () {
-        try {
-            const { getGifPreviewUrl } =
-                // eslint-disable-next-line @typescript-eslint/no-var-requires
-                require("src/utils/media");
-            return getGifPreviewUrl(og_url);
-        } catch (e) {
-            return "/default_thumb.png";
-        }
-    })();
+    const gifUrl = escapeAttr(getGifPreviewUrl(preview));
 
     if (provider === "html") {
         return `
@@ -192,20 +193,11 @@ export const getEmailEmbedCode = (
 
 export const getEmailEmbedCodeForSimpleVideos = (
     url: string,
-    og_url: string,
+    preview: string,
     provider: string,
     fname = "",
 ) => {
-    const gifUrl = (function () {
-        try {
-            const { getGifPreviewUrl } =
-                // eslint-disable-next-line @typescript-eslint/no-var-requires
-                require("src/utils/media");
-            return getGifPreviewUrl(og_url);
-        } catch (e) {
-            return "/default_thumb.png";
-        }
-    })();
+    const gifUrl = escapeAttr(getGifPreviewUrl(preview));
 
     if (provider === "html") {
         return `

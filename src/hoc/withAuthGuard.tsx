@@ -1,4 +1,4 @@
-import { useSession } from "@supabase/auth-helpers-react";
+import { useSessionContext } from "@supabase/auth-helpers-react";
 import { useRouter } from "next/router";
 import { ReactNode, useEffect } from "react";
 import { Spinner, Flex } from "@chakra-ui/react";
@@ -14,17 +14,19 @@ export const AuthGuard = ({
     redirectTo = "/auth/login",
     requireAuth = true,
 }: AuthGuardProps) => {
-    const session = useSession();
+    // isLoading is true until the stored session has been read; redirecting
+    // before then sends signed-in users to the login page on every reload.
+    const { session, isLoading } = useSessionContext();
     const router = useRouter();
     const user = session?.user;
 
     useEffect(() => {
-        if (requireAuth && !user && router.isReady) {
+        if (requireAuth && !isLoading && !user && router.isReady) {
             router.replace(redirectTo);
         }
-    }, [user, router, requireAuth, redirectTo]);
+    }, [user, isLoading, router, requireAuth, redirectTo]);
 
-    if (requireAuth && !user) {
+    if (requireAuth && (isLoading || !user)) {
         return (
             <Flex h="100vh" align="center" justify="center">
                 <Spinner size="xl" />

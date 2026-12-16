@@ -219,7 +219,7 @@ const VideosContent: React.FC = () => {
                                                                         // eslint-disable-next-line @typescript-eslint/no-var-requires
                                                                     } = require("src/utils/media");
                                                                     return getGifPreviewUrl(
-                                                                        video?.url,
+                                                                        video?.preview,
                                                                     );
                                                                 } catch (e) {
                                                                     return "/default_thumb.png";
