@@ -49,7 +49,13 @@ export const ApiKeyManager: React.FC<{
     // The account requests were started for: results arriving after a
     // switch to another account are dropped.
     const currentUser = useRef(userId);
-    currentUser.current = userId;
+    // Bumped on every account change (A→B→A too), so a request started
+    // before any switch is stale even if the same account is back.
+    const accountEpoch = useRef(0);
+    if (currentUser.current !== userId) {
+        currentUser.current = userId;
+        accountEpoch.current += 1;
+    }
     const loadSeq = useRef(0);
 
     const fail = useCallback(
@@ -117,18 +123,20 @@ export const ApiKeyManager: React.FC<{
         }
         const owner = userId;
         if (!owner) return;
+        const epoch = accountEpoch.current;
+        const isCurrent = () => accountEpoch.current === epoch;
         setBusy(true);
         try {
             const { key, ...rest } = await createApiKey();
-            if (currentUser.current !== owner) return;
+            if (!isCurrent()) return;
             setCreated({ owner, key });
             setInfo(rest);
         } catch (error) {
-            if (currentUser.current === owner) {
+            if (isCurrent()) {
                 fail("Failed to generate API key", error);
             }
         } finally {
-            if (currentUser.current === owner) setBusy(false);
+            if (isCurrent()) setBusy(false);
         }
     };
 
@@ -141,20 +149,21 @@ export const ApiKeyManager: React.FC<{
         ) {
             return;
         }
-        const owner = userId;
+        const epoch = accountEpoch.current;
+        const isCurrent = () => accountEpoch.current === epoch;
         setBusy(true);
         try {
             // Revokes only the key shown here, not one another tab created.
             await revokeApiKey(info.key_prefix);
-            if (currentUser.current !== owner) return;
+            if (!isCurrent()) return;
             setInfo(null);
             setCreated(null);
         } catch (error) {
-            if (currentUser.current !== owner) return;
+            if (!isCurrent()) return;
             fail("Failed to revoke API key", error);
             load();
         } finally {
-            if (currentUser.current === owner) setBusy(false);
+            if (isCurrent()) setBusy(false);
         }
     };
 

@@ -180,4 +180,26 @@ describe("ApiKeyManager", () => {
                 ?.getAttribute("data-loading"),
         ).toBeNull();
     });
+
+    it("ignores a revoke started before switching A→B→A", async () => {
+        mockGet.mockResolvedValueOnce({
+            key: { key_prefix: "api_old00000", created_at: "2026-12-01" },
+        });
+        const pending = deferred<{ revoked: boolean }>();
+        mockRevoke.mockReturnValue(pending.promise);
+        const view = render(ui("user-a"));
+        await flush();
+        fireEvent.click(screen.getByText("Revoke"));
+        mockGet.mockResolvedValueOnce({ key: null });
+        view.rerender(ui("user-b"));
+        await flush();
+        mockGet.mockResolvedValueOnce({
+            key: { key_prefix: "api_new00000", created_at: "2026-12-03" },
+        });
+        view.rerender(ui("user-a"));
+        await flush();
+        await act(async () => pending.resolve({ revoked: true }));
+        // A's freshly loaded key is still shown.
+        expect(screen.getByText("api_new00000…")).toBeTruthy();
+    });
 });
