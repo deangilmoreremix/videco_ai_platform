@@ -11,7 +11,8 @@ export const InteractiveForm = ({
     setFormSubmitted,
     setHideForm,
     formSubmitted,
-    formSubmitting,
+    // Kept for callers; the button uses its own Formik state instead.
+    formSubmitting: _formSubmitting,
     setUpdatedPlaying,
     isEditor,
 }: {
@@ -84,6 +85,9 @@ export const InteractiveForm = ({
                             form_name: element?.name,
                         },
                     });
+                    // Stays disabled until it closes: a second click would
+                    // create a second lead.
+                    setStatus("done");
                     setFormSubmitted(true);
                     setTimeout(() => {
                         setHideForm(true);
@@ -97,9 +101,15 @@ export const InteractiveForm = ({
                 }
             }}
         >
-            {({ handleChange, handleSubmit, values, status }) => (
+            {({ handleChange, handleSubmit, values, status, isSubmitting }) => (
                 <form
-                    onSubmit={handleSubmit}
+                    onSubmit={(e) => {
+                        if (status === "done" || formSubmitted) {
+                            e.preventDefault();
+                            return;
+                        }
+                        handleSubmit(e);
+                    }}
                     style={{
                         width: "100%",
                     }}
@@ -214,7 +224,10 @@ export const InteractiveForm = ({
                         fontWeight="normal"
                         padding="2px"
                         mt={6}
-                        isLoading={formSubmitting}
+                        // This form's own request, not the player-wide flag
+                        // that other elements also set.
+                        isLoading={isSubmitting}
+                        isDisabled={status === "done" || formSubmitted}
                         variant="outline"
                     >
                         {element?.form_submit_text}

@@ -157,4 +157,27 @@ describe("ApiKeyManager", () => {
         await act(async () => pending.resolve({ revoked: true }));
         expect(screen.getByText("api_bbbbbbbb…")).toBeTruthy();
     });
+
+    it("a new account's buttons aren't stuck behind the previous account's request", async () => {
+        mockGet.mockResolvedValueOnce({ key: null });
+        mockCreate.mockReturnValue(new Promise(() => undefined));
+        const view = render(ui("user-a"));
+        await flush();
+        fireEvent.click(screen.getByText("Generate API key"));
+        mockGet.mockResolvedValueOnce({
+            key: { key_prefix: "api_bbbbbbbb", created_at: "2026-12-02" },
+        });
+        view.rerender(ui("user-b"));
+        await flush();
+        expect(
+            (screen.getByText("Revoke").closest("button") as HTMLButtonElement)
+                .disabled,
+        ).toBe(false);
+        expect(
+            screen
+                .getByText("Regenerate")
+                .closest("button")
+                ?.getAttribute("data-loading"),
+        ).toBeNull();
+    });
 });

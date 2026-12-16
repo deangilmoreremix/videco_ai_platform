@@ -189,4 +189,42 @@ describe("player lead capture", () => {
         expect(screen.getByRole("alert").textContent).toMatch(/try again/);
         expect(setAnswerSubmitted).not.toHaveBeenCalled();
     });
+
+    it("a sent form can't be sent again, and another element's flag doesn't block it", async () => {
+        const submit = jest.fn().mockResolvedValue(undefined);
+        render(
+            <ChakraProvider>
+                <InteractiveForm
+                    element={{
+                        id: "f1",
+                        name: "Contact",
+                        form_enable_name: true,
+                        form_submit_text: "Send",
+                    }}
+                    isLargerThan800
+                    setFormSubmitting={noop}
+                    submitFormData={submit}
+                    id="42"
+                    setFormSubmitted={noop}
+                    setHideForm={noop}
+                    formSubmitted={false}
+                    // Another element is mid-request: this form still works.
+                    formSubmitting
+                    setUpdatedPlaying={noop}
+                    isEditor={false}
+                />
+            </ChakraProvider>,
+        );
+        const button = screen.getByText("Send").closest("button")!;
+        expect(button.disabled).toBe(false);
+        const form = screen.getByPlaceholderText("Name").closest("form")!;
+        await act(async () => {
+            fireEvent.submit(form);
+        });
+        await act(async () => {
+            fireEvent.submit(form);
+        });
+        expect(submit).toHaveBeenCalledTimes(1);
+        expect(button.disabled).toBe(true);
+    });
 });

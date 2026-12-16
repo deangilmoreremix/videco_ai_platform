@@ -40,8 +40,8 @@ curl -H "Authorization: Bearer $VIDECO_API_KEY" \
 
 ## Zapier
 - **Authentication:** an API Key field, tested with `GET /api/v1/auth/login` and sent as `Authorization: Bearer {{api_key}}`.
-- **Trigger "New lead":** polling `GET /api/v1/leads?limit=100&page={{bundle.meta.page}}` with Zapier's trigger pagination turned on. Each lead has a stable `id`, so Zapier skips leads it has already seen.
-- Without pagination, each poll sees only the newest `limit` leads (at most 100). If more than that arrive between two polls, the oldest of them are never picked up.
+- **Trigger "New lead":** polling `GET /api/v1/leads?limit=100`. Each lead has a stable `id`, so Zapier skips leads it has already seen.
+- **Limit:** each poll sees only the newest 100 leads. Zapier doesn't page through results for live Zaps (its trigger pagination only applies to dynamic dropdowns), so if more than 100 leads arrive between two polls, the oldest of them never reach Zapier. They're still in Videco. To export everything, use `page` from a script, as above.
 
 ## Revoking a key in an emergency
 Use **Settings → API Key → Revoke**. If Settings isn't available, revoke a user's key in the Supabase SQL Editor:

@@ -87,8 +87,11 @@ export const ApiKeyManager: React.FC<{
     }, [userId]);
 
     useEffect(() => {
+        // A new account starts clean; a previous account's pending request
+        // can't clear this flag (its completion is ignored).
         setInfo(null);
         setCreated(null);
+        setBusy(false);
         load();
     }, [load]);
 
