@@ -1,11 +1,20 @@
 /**
  * GET|POST /api/v1/videos: the key owner's videos, newest first.
- * Optional `since` (ISO date) and `limit` (1-100, default 50).
+ * Optional `since` (ISO date), `limit` (1-100, default 50) and `page`
+ * (0-based). `X-Has-More: true` means request the next page.
  */
-import { pageLimit, sinceParam, withApiKey } from "src/lib/publicApi";
+import {
+    pageLimit,
+    pageRange,
+    sendPage,
+    sinceParam,
+    withApiKey,
+} from "src/lib/publicApi";
 
 export default withApiKey(async (req, res, { userId, supabase }) => {
     const since = sinceParam(req);
+    const limit = pageLimit(req);
+    const { from, to } = pageRange(req, limit);
     let query = supabase
         .from("videos")
         .select(
@@ -13,9 +22,10 @@ export default withApiKey(async (req, res, { userId, supabase }) => {
         )
         .eq("user_id", userId)
         .order("created_at", { ascending: false })
-        .limit(pageLimit(req));
+        .order("id", { ascending: false })
+        .range(from, to);
     if (since) query = query.gt("created_at", since);
     const { data, error } = await query;
     if (error) throw error;
-    res.status(200).json(data ?? []);
+    sendPage(res, data, limit);
 });

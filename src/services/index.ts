@@ -104,10 +104,15 @@ export async function callMuapiGet<T = unknown>(endpoint: string): Promise<T> {
 
 export async function callMuapiDelete<T = unknown>(
     endpoint: string,
+    body?: Record<string, unknown>,
 ): Promise<T> {
     const res = await fetch(`${API_BASE}/${endpoint}`, {
         method: "DELETE",
-        headers: await authHeaders(),
+        headers: {
+            ...(body ? { "Content-Type": "application/json" } : {}),
+            ...(await authHeaders()),
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
     });
     return parseResponse<T>(res);
 }
@@ -588,7 +593,9 @@ export const getApiKey = () => callMuapiGet<{ key: ApiKeyInfo | null }>("keys");
 export const createApiKey = () =>
     callMuapi<ApiKeyInfo & { key: string }>("keys");
 
-export const revokeApiKey = () => callMuapiDelete<{ revoked: boolean }>("keys");
+/** Revokes the key with this prefix (409 if it was already replaced). */
+export const revokeApiKey = (keyPrefix: string) =>
+    callMuapiDelete<{ revoked: boolean }>("keys", { key_prefix: keyPrefix });
 
 // ============================================================================
 // AUTH (admin invite via Edge Function)

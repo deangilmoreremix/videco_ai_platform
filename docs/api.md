@@ -26,9 +26,12 @@ Base URL: your site, e.g. `https://yoursite.netlify.app`. Every endpoint accepts
 | `/api/v1/leads` | Your leads, newest first: `id, video_id, name, email, phone, message, data, created_at` |
 | `/api/v1/videos` | Your videos, newest first: `id, name, campaign_name, url, status, media_status, type, created_at` |
 
-The list endpoints take two options:
+The list endpoints take three options:
 - `since`: an ISO date/time; only rows created after it are returned.
 - `limit`: 1–100, default 50.
+- `page`: 0-based page number, for when there are more than `limit` rows.
+
+A full page comes back with the header `X-Has-More: true`. Keep requesting `page=1`, `page=2`, … until a page has fewer than `limit` rows (`X-Has-More: false`). A request without `page` returns only the newest `limit` rows.
 
 ```bash
 curl -H "Authorization: Bearer $VIDECO_API_KEY" \
@@ -37,4 +40,13 @@ curl -H "Authorization: Bearer $VIDECO_API_KEY" \
 
 ## Zapier
 - **Authentication:** an API Key field, tested with `GET /api/v1/auth/login` and sent as `Authorization: Bearer {{api_key}}`.
-- **Trigger "New lead":** polling `GET /api/v1/leads`. Each lead has a stable `id`, so Zapier skips leads it has already seen.
+- **Trigger "New lead":** polling `GET /api/v1/leads?limit=100&page={{bundle.meta.page}}` with Zapier's trigger pagination turned on. Each lead has a stable `id`, so Zapier skips leads it has already seen.
+- Without pagination, each poll sees only the newest `limit` leads (at most 100). If more than that arrive between two polls, the oldest of them are never picked up.
+
+## Revoking a key in an emergency
+Use **Settings → API Key → Revoke**. If Settings isn't available, revoke a user's key in the Supabase SQL Editor:
+
+```sql
+update public.apikey set revoked_at = now()
+where user_id = '<user id>' and revoked_at is null;
+```

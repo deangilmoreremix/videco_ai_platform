@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
     Alert,
     AlertDescription,
@@ -34,10 +34,23 @@ export const ApiKeyManager: React.FC<{
 }> = ({ userId, canCreate }) => {
     const toast = useToast();
     const [info, setInfo] = useState<ApiKeyInfo | null>(null);
-    const [newKey, setNewKey] = useState<string | null>(null);
+    const [loadError, setLoadError] = useState(false);
+    // A new key is remembered with the account it belongs to, so it is never
+    // shown under another account.
+    const [created, setCreated] = useState<{
+        owner: string;
+        key: string;
+    } | null>(null);
+    const newKey = created && created.owner === userId ? created.key : null;
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState(false);
     const { onCopy, hasCopied } = useClipboard(newKey ?? "");
+
+    // The account requests were started for: results arriving after a
+    // switch to another account are dropped.
+    const currentUser = useRef(userId);
+    currentUser.current = userId;
+    const loadSeq = useRef(0);
 
     const fail = useCallback(
         (title: string, error: unknown) =>
@@ -54,23 +67,30 @@ export const ApiKeyManager: React.FC<{
         [toast],
     );
 
-    useEffect(() => {
+    const load = useCallback(async () => {
         if (!userId) return;
-        let cancelled = false;
+        const seq = ++loadSeq.current;
+        const isCurrent = () =>
+            seq === loadSeq.current && currentUser.current === userId;
         setLoading(true);
+        setLoadError(false);
+        try {
+            const res = await getApiKey();
+            if (isCurrent()) setInfo(res.key);
+        } catch {
+            // A failed lookup is not "no key": don't offer to generate one,
+            // which would silently replace a key that may exist.
+            if (isCurrent()) setLoadError(true);
+        } finally {
+            if (isCurrent()) setLoading(false);
+        }
+    }, [userId]);
+
+    useEffect(() => {
         setInfo(null);
-        setNewKey(null);
-        getApiKey()
-            .then((res) => !cancelled && setInfo(res.key))
-            .catch(
-                (error) =>
-                    !cancelled && fail("Couldn't load your API key", error),
-            )
-            .finally(() => !cancelled && setLoading(false));
-        return () => {
-            cancelled = true;
-        };
-    }, [userId, fail]);
+        setCreated(null);
+        load();
+    }, [load]);
 
     const create = async () => {
         if (!canCreate) {
@@ -92,35 +112,46 @@ export const ApiKeyManager: React.FC<{
         ) {
             return;
         }
+        const owner = userId;
+        if (!owner) return;
         setBusy(true);
         try {
             const { key, ...rest } = await createApiKey();
-            setNewKey(key);
+            if (currentUser.current !== owner) return;
+            setCreated({ owner, key });
             setInfo(rest);
         } catch (error) {
-            fail("Failed to generate API key", error);
+            if (currentUser.current === owner) {
+                fail("Failed to generate API key", error);
+            }
         } finally {
-            setBusy(false);
+            if (currentUser.current === owner) setBusy(false);
         }
     };
 
     const revoke = async () => {
         if (
+            !info ||
             !window.confirm(
                 "Revoke your API key? Integrations using it stop working right away.",
             )
         ) {
             return;
         }
+        const owner = userId;
         setBusy(true);
         try {
-            await revokeApiKey();
+            // Revokes only the key shown here, not one another tab created.
+            await revokeApiKey(info.key_prefix);
+            if (currentUser.current !== owner) return;
             setInfo(null);
-            setNewKey(null);
+            setCreated(null);
         } catch (error) {
+            if (currentUser.current !== owner) return;
             fail("Failed to revoke API key", error);
+            load();
         } finally {
-            setBusy(false);
+            if (currentUser.current === owner) setBusy(false);
         }
     };
 
@@ -160,7 +191,16 @@ export const ApiKeyManager: React.FC<{
                     </InputGroup>
                 </>
             )}
-            {info ? (
+            {loadError ? (
+                <Flex mt={5} align="center" gap={3}>
+                    <Text fontSize="sm" color="red.600">
+                        Couldn&apos;t load your API key.
+                    </Text>
+                    <Button size="xs" onClick={load}>
+                        Retry
+                    </Button>
+                </Flex>
+            ) : info ? (
                 <Flex mt={5} gap={3} align="center" wrap="wrap">
                     <Text fontSize="sm" fontFamily="mono">
                         {info.key_prefix}…

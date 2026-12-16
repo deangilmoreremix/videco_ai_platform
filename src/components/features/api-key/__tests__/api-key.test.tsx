@@ -8,18 +8,23 @@ const mockRevoke = jest.fn();
 jest.mock("src/services", () => ({
     getApiKey: () => mockGet(),
     createApiKey: () => mockCreate(),
-    revokeApiKey: () => mockRevoke(),
+    revokeApiKey: (prefix: string) => mockRevoke(prefix),
 }));
 
 import { ApiKeyManager } from "..";
 
 const KEY = `api_${"b2".repeat(32)}_videco.io`;
-const renderIt = (canCreate = true) =>
-    render(
-        <ChakraProvider>
-            <ApiKeyManager userId="u1" canCreate={canCreate} />
-        </ChakraProvider>,
-    );
+const ui = (userId = "u1", canCreate = true) => (
+    <ChakraProvider>
+        <ApiKeyManager userId={userId} canCreate={canCreate} />
+    </ChakraProvider>
+);
+const renderIt = (canCreate = true) => render(ui("u1", canCreate));
+const deferred = <T,>() => {
+    let resolve!: (v: T) => void;
+    const promise = new Promise<T>((r) => (resolve = r));
+    return { promise, resolve };
+};
 const flush = () => act(async () => undefined);
 
 beforeEach(() => {
@@ -81,7 +86,8 @@ describe("ApiKeyManager", () => {
         await flush();
         fireEvent.click(screen.getByText("Revoke"));
         await flush();
-        expect(mockRevoke).toHaveBeenCalled();
+        // Only the key shown here is revoked.
+        expect(mockRevoke).toHaveBeenCalledWith("api_b2b2b2b2");
         expect(screen.getByText("No API key yet.")).toBeTruthy();
     });
 
@@ -92,5 +98,63 @@ describe("ApiKeyManager", () => {
         fireEvent.click(screen.getByText("Generate API key"));
         await flush();
         expect(mockCreate).not.toHaveBeenCalled();
+    });
+
+    it("a failed lookup offers a retry, never 'Generate'", async () => {
+        mockGet.mockRejectedValueOnce(new Error("network"));
+        renderIt();
+        await flush();
+        expect(screen.getByText("Couldn't load your API key.")).toBeTruthy();
+        expect(screen.queryByText("Generate API key")).toBeNull();
+
+        mockGet.mockResolvedValueOnce({
+            key: { key_prefix: "api_b2b2b2b2", created_at: "2026-12-01" },
+        });
+        fireEvent.click(screen.getByText("Retry"));
+        await flush();
+        expect(screen.getByText("api_b2b2b2b2…")).toBeTruthy();
+    });
+
+    it("never shows account A's new key after switching to account B", async () => {
+        mockGet.mockResolvedValue({ key: null });
+        const pending = deferred<{
+            key: string;
+            key_prefix: string;
+            created_at: string;
+        }>();
+        mockCreate.mockReturnValue(pending.promise);
+        const view = render(ui("user-a"));
+        await flush();
+        fireEvent.click(screen.getByText("Generate API key"));
+        view.rerender(ui("user-b"));
+        await flush();
+        await act(async () => {
+            pending.resolve({
+                key: KEY,
+                key_prefix: KEY.slice(0, 12),
+                created_at: "2026-12-16",
+            });
+        });
+        expect(screen.queryByLabelText("Your new API key")).toBeNull();
+        expect(screen.queryByText(`${KEY.slice(0, 12)}…`)).toBeNull();
+        expect(screen.getByText("No API key yet.")).toBeTruthy();
+    });
+
+    it("ignores a revoke that finishes after switching accounts", async () => {
+        mockGet.mockResolvedValueOnce({
+            key: { key_prefix: "api_aaaaaaaa", created_at: "2026-12-01" },
+        });
+        const pending = deferred<{ revoked: boolean }>();
+        mockRevoke.mockReturnValue(pending.promise);
+        const view = render(ui("user-a"));
+        await flush();
+        fireEvent.click(screen.getByText("Revoke"));
+        mockGet.mockResolvedValueOnce({
+            key: { key_prefix: "api_bbbbbbbb", created_at: "2026-12-02" },
+        });
+        view.rerender(ui("user-b"));
+        await flush();
+        await act(async () => pending.resolve({ revoked: true }));
+        expect(screen.getByText("api_bbbbbbbb…")).toBeTruthy();
     });
 });

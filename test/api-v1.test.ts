@@ -4,6 +4,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+    API_KEY_PATTERN,
     authenticateApiKey,
     hashApiKey,
     readApiKey,
@@ -26,6 +27,7 @@ function fakeSupabase(results: Record<string, unknown>) {
             "gt",
             "order",
             "limit",
+            "range",
             "update",
         ]) {
             chain[method] = (...args: unknown[]) => {
@@ -48,8 +50,13 @@ function fakeSupabase(results: Record<string, unknown>) {
 
 const KEY = `api_${"a1".repeat(32)}_videco.io`;
 const req = (over: Partial<NextApiRequest> = {}) =>
-    ({ method: "GET", headers: {}, query: {}, body: undefined, ...over }) as
-        NextApiRequest;
+    ({
+        method: "GET",
+        headers: {},
+        query: {},
+        body: undefined,
+        ...over,
+    } as NextApiRequest);
 
 function fakeRes() {
     const res = {
@@ -79,6 +86,14 @@ describe("readApiKey", () => {
         expect(readApiKey(req({ headers: { "x-api-key": KEY } }))).toBe(KEY);
         expect(readApiKey(req({ body: { api_key: KEY } }))).toBe(KEY);
         expect(readApiKey(req())).toBeNull();
+    });
+});
+
+describe("API_KEY_PATTERN", () => {
+    it("accepts the format the api function generates", () => {
+        // supabase/functions/api/index.ts newApiKey(): api_<64 hex>_videco.io
+        expect(API_KEY_PATTERN.test(KEY)).toBe(true);
+        expect(API_KEY_PATTERN.test("api__videco.io")).toBe(false);
     });
 });
 
@@ -196,11 +211,34 @@ describe("public /api/v1 routes", () => {
             method: "gt",
             args: ["created_at", "2026-12-01T00:00:00.000Z"],
         });
+        // limit 500 is capped to 100: the first page is rows 0-99.
         expect(leadCalls).toContainEqual({
             table: "leads",
-            method: "limit",
-            args: [100],
+            method: "range",
+            args: [0, 99],
         });
+        expect(res.headers["X-Has-More"]).toBe("false");
+    });
+
+    it("pages through leads and flags a full page", async () => {
+        const handler = await load("../pages/api/v1/leads", {
+            apikey: owner,
+            leads: { data: [{ id: "l1" }, { id: "l2" }], error: null },
+        });
+        const res = fakeRes();
+        await handler(
+            req({
+                headers: { "x-api-key": KEY },
+                query: { limit: "2", page: "3" },
+            }),
+            res as never,
+        );
+        expect(fake.calls).toContainEqual({
+            table: "leads",
+            method: "range",
+            args: [6, 7],
+        });
+        expect(res.headers["X-Has-More"]).toBe("true");
     });
 
     it("rejects a bad since, and methods other than GET/POST", async () => {

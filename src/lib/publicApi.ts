@@ -32,6 +32,27 @@ export function pageLimit(req: NextApiRequest): number {
     return Math.min(Math.floor(n), MAX_LIMIT);
 }
 
+/** `page` (0-based) as a `.range()` window of `limit` rows. */
+export function pageRange(
+    req: NextApiRequest,
+    limit: number,
+): { from: number; to: number } {
+    const n = Number(param(req, "page"));
+    const page = Number.isInteger(n) && n > 0 ? n : 0;
+    return { from: page * limit, to: page * limit + limit - 1 };
+}
+
+/** Sends a list page, flagging that a full page may have more after it. */
+export function sendPage(
+    res: NextApiResponse,
+    rows: unknown[] | null,
+    limit: number,
+) {
+    const list = rows ?? [];
+    res.setHeader("X-Has-More", list.length >= limit ? "true" : "false");
+    res.status(200).json(list);
+}
+
 /** `since` as an ISO timestamp, or throws 400 when it isn't a date. */
 export function sinceParam(req: NextApiRequest): string | undefined {
     const raw = param(req, "since");

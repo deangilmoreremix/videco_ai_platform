@@ -67,8 +67,9 @@ export const InteractiveForm = ({
                 email: "",
                 message: "",
             }}
-            onSubmit={async (values) => {
+            onSubmit={async (values, { setStatus }) => {
                 setFormSubmitting(true);
+                setStatus(undefined);
                 try {
                     // Saved as a lead (the Leads page and analytics read
                     // `leads`); the server attributes it to the video owner.
@@ -83,17 +84,20 @@ export const InteractiveForm = ({
                             form_name: element?.name,
                         },
                     });
-                } catch (e) {
-                    console.log(e);
-                } finally {
                     setFormSubmitted(true);
                     setTimeout(() => {
                         setHideForm(true);
                     }, 1000);
+                } catch (e) {
+                    // Keep the form open so the viewer can try again.
+                    console.error("Lead form submit failed", e);
+                    setStatus("error");
+                } finally {
+                    setFormSubmitting(false);
                 }
             }}
         >
-            {({ handleChange, handleSubmit, values }) => (
+            {({ handleChange, handleSubmit, values, status }) => (
                 <form
                     onSubmit={handleSubmit}
                     style={{
@@ -194,6 +198,11 @@ export const InteractiveForm = ({
                     {formSubmitted && (
                         <Text color="white" mt={6}>
                             Thank you for submitting this form!
+                        </Text>
+                    )}
+                    {status === "error" && (
+                        <Text color="red.200" mt={6} role="alert">
+                            Couldn&apos;t send. Please try again.
                         </Text>
                     )}
                     <Button

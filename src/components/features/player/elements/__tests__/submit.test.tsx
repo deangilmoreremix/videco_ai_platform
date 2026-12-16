@@ -114,4 +114,79 @@ describe("player lead capture", () => {
         });
         expect(first).not.toHaveProperty("user_id");
     });
+
+    it("a failed form submit stays open with an error, not 'thank you'", async () => {
+        const submit = jest.fn().mockRejectedValue(new Error("network"));
+        const setFormSubmitted = jest.fn();
+        const setHideForm = jest.fn();
+        const setFormSubmitting = jest.fn();
+        jest.spyOn(console, "error").mockImplementation(() => undefined);
+        render(
+            <ChakraProvider>
+                <InteractiveForm
+                    element={{
+                        id: "f1",
+                        name: "Contact",
+                        form_enable_name: true,
+                    }}
+                    isLargerThan800
+                    setFormSubmitting={setFormSubmitting}
+                    submitFormData={submit}
+                    id="42"
+                    setFormSubmitted={setFormSubmitted}
+                    setHideForm={setHideForm}
+                    formSubmitted={false}
+                    formSubmitting={false}
+                    setUpdatedPlaying={noop}
+                    isEditor={false}
+                />
+            </ChakraProvider>,
+        );
+        await act(async () => {
+            fireEvent.submit(
+                screen.getByPlaceholderText("Name").closest("form")!,
+            );
+        });
+        expect(screen.getByRole("alert").textContent).toMatch(/try again/);
+        expect(setFormSubmitted).not.toHaveBeenCalled();
+        expect(setHideForm).not.toHaveBeenCalled();
+        expect(setFormSubmitting).toHaveBeenLastCalledWith(false);
+    });
+
+    it("a failed answer stays open with an error", async () => {
+        const submit = jest.fn().mockRejectedValue(new Error("network"));
+        const setAnswerSubmitted = jest.fn();
+        jest.spyOn(console, "error").mockImplementation(() => undefined);
+        render(
+            <ChakraProvider>
+                <InteractiveQuestions
+                    setFormSubmitting={noop}
+                    element={{
+                        id: "q1",
+                        name: "Your role?",
+                        answer_type: "text",
+                        answer_placeholder: "Type here",
+                    }}
+                    isLargerThan800
+                    submitFormData={submit}
+                    id="42"
+                    setAnswerSubmitted={setAnswerSubmitted}
+                    setActiveAnswerType={noop}
+                    setHideQuestion={noop}
+                    answerSubmitted={false}
+                    activeAnswerType=""
+                />
+            </ChakraProvider>,
+        );
+        fireEvent.change(screen.getByPlaceholderText("Type here"), {
+            target: { value: "CEO" },
+        });
+        await act(async () => {
+            fireEvent.submit(
+                screen.getByPlaceholderText("Type here").closest("form")!,
+            );
+        });
+        expect(screen.getByRole("alert").textContent).toMatch(/try again/);
+        expect(setAnswerSubmitted).not.toHaveBeenCalled();
+    });
 });

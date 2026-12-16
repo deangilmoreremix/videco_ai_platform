@@ -66,8 +66,9 @@ export const InteractiveQuestions = ({
                     question: element?.name,
                     answer: "",
                 }}
-                onSubmit={async (values) => {
+                onSubmit={async (values, { setStatus }) => {
                     setFormSubmitting(true);
+                    setStatus(undefined);
                     try {
                         // One session id per browser, so a viewer's answers
                         // group together (it was sent as `false` before).
@@ -82,6 +83,8 @@ export const InteractiveQuestions = ({
                                 );
                             }
                         } catch {
+                            // Storage blocked: keep an id made above, or make
+                            // one for this answer.
                             session_id = session_id || uuidv4() + Date.now();
                         }
 
@@ -91,18 +94,27 @@ export const InteractiveQuestions = ({
                             answer: values.answer,
                             video_id: id,
                         });
-                    } catch (e) {
-                        console.log(e);
-                    } finally {
                         setAnswerSubmitted(true);
                         setActiveAnswerType(element?.answer_type);
                         setTimeout(() => {
                             setHideQuestion(true);
                         }, 1000);
+                    } catch (e) {
+                        // Keep the question open so the viewer can retry.
+                        console.error("Answer submit failed", e);
+                        setStatus("error");
+                    } finally {
+                        setFormSubmitting(false);
                     }
                 }}
             >
-                {({ handleChange, setFieldValue, handleSubmit, values }) => (
+                {({
+                    handleChange,
+                    setFieldValue,
+                    handleSubmit,
+                    values,
+                    status,
+                }) => (
                     <form
                         style={{
                             width: "100%",
@@ -227,6 +239,16 @@ export const InteractiveQuestions = ({
                                 </>
                             )}
                         </Box>
+                        {status === "error" && (
+                            <Box
+                                color="red.200"
+                                fontSize="sm"
+                                mt={3}
+                                role="alert"
+                            >
+                                Couldn&apos;t send. Please try again.
+                            </Box>
+                        )}
                     </form>
                 )}
             </Formik>
