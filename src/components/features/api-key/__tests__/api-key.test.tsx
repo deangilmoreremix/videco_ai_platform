@@ -154,6 +154,17 @@ describe("ApiKeyManager", () => {
         });
         view.rerender(ui("user-b"));
         await flush();
+        // While A's revoke is still pending, B's controls are usable.
+        expect(
+            (screen.getByText("Revoke").closest("button") as HTMLButtonElement)
+                .disabled,
+        ).toBe(false);
+        expect(
+            screen
+                .getByText("Regenerate")
+                .closest("button")
+                ?.getAttribute("data-loading"),
+        ).toBeNull();
         await act(async () => pending.resolve({ revoked: true }));
         expect(screen.getByText("api_bbbbbbbb…")).toBeTruthy();
     });
